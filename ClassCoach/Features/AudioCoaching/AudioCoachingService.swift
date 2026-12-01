@@ -255,16 +255,76 @@ enum AudioCoachingService {
         try await APIClient.shared.request("/api/audio-sessions/\(sessionId)/self-eval/share")
     }
 
-    static func setSelfEvalShare(sessionId: String, share: Bool) async throws -> SelfEvalShareState {
+    /// Sharing sends the report the preview showed: `previewed` plus the
+    /// teacher's optional question. Stopping sends `share: false` alone.
+    static func setSelfEvalShare(sessionId: String, share: Bool, feedbackRequest: String? = nil) async throws -> SelfEvalShareState {
         try await APIClient.shared.request(
             "/api/audio-sessions/\(sessionId)/self-eval/share",
             method: "POST",
-            body: ShareBody(share: share)
+            body: share
+                ? ShareBody(share: true, previewed: true, feedbackRequest: feedbackRequest)
+                : ShareBody(share: false, previewed: nil, feedbackRequest: nil)
         )
     }
 
     private struct ShareBody: Encodable {
         let share: Bool
+        let previewed: Bool?
+        let feedbackRequest: String?
+    }
+
+    /// The exact report the supervisor will receive, built by the server with
+    /// the same function the share uses (server lib/selfEvalReport.ts).
+    static func previewSelfEvalReport(sessionId: String) async throws -> SelfEvalPreview {
+        struct Empty: Encodable {}
+        return try await APIClient.shared.request("/api/audio-sessions/\(sessionId)/self-eval/preview", method: "POST", body: Empty())
+    }
+
+    /// The teacher's own wording for About This Lesson; empty has it written again.
+    static func saveSelfEvalAbout(sessionId: String, text: String) async throws {
+        struct Body: Encodable { let text: String }
+        struct Ok: Decodable {}
+        let _: Ok = try await APIClient.shared.request("/api/audio-sessions/\(sessionId)/self-eval/about", method: "PUT", body: Body(text: text))
+    }
+
+    /// Domain 1 from a lesson plan: pasted text or a Planning Coach plan.
+    static func attachSelfEvalPlan(sessionId: String, text: String? = nil, lessonPlanId: String? = nil) async throws -> AudioSessionWithSegments {
+        struct Body: Encodable { let text: String?; let lessonPlanId: String? }
+        return try await APIClient.shared.request(
+            "/api/audio-sessions/\(sessionId)/self-eval/plan",
+            method: "POST",
+            body: Body(text: text, lessonPlanId: lessonPlanId)
+        )
+    }
+
+    /// Domain 1 from an uploaded plan file (pdf, docx, pptx, txt).
+    static func attachSelfEvalPlanFile(sessionId: String, fileURL: URL) async throws -> AudioSessionWithSegments {
+        let accessing = fileURL.startAccessingSecurityScopedResource()
+        defer { if accessing { fileURL.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: fileURL)
+        let mime: String
+        switch fileURL.pathExtension.lowercased() {
+        case "pdf": mime = "application/pdf"
+        case "docx": mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        case "pptx": mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        default: mime = "text/plain"
+        }
+        return try await APIClient.shared.upload(
+            "/api/audio-sessions/\(sessionId)/self-eval/plan",
+            fileData: data,
+            fieldName: "file",
+            filename: fileURL.lastPathComponent,
+            mimeType: mime
+        )
+    }
+
+    static func removeSelfEvalPlan(sessionId: String) async throws -> AudioSessionWithSegments {
+        try await APIClient.shared.request("/api/audio-sessions/\(sessionId)/self-eval/plan", method: "DELETE")
+    }
+
+    /// Every Planning Coach plan, newest first (the web's getLessonPlans()).
+    static func allLessonPlans() async throws -> [LessonPlan] {
+        try await APIClient.shared.request("/api/lesson-plans")
     }
 
     /// The school focuses the teacher's school shared, with the teacher's own

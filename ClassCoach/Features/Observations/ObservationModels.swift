@@ -1,0 +1,390 @@
+import SwiftUI
+
+// Supervisor classroom observations — mirrors the Observation types in
+// web/src/lib/api.ts (routes/observations.ts on the server).
+//
+// Decoded leniently on purpose: every field that could be null or missing is
+// optional, status is a plain String, and the arrays default to empty. A
+// single strict field once broke every live iPhone app.
+
+// MARK: - Lenient decoding helpers
+
+private extension KeyedDecodingContainer {
+    func str(_ key: Key) -> String? { (try? decodeIfPresent(String.self, forKey: key)) ?? nil }
+    func int(_ key: Key) -> Int? {
+        if let v = (try? decodeIfPresent(Int.self, forKey: key)) ?? nil { return v }
+        if let d = (try? decodeIfPresent(Double.self, forKey: key)) ?? nil { return Int(d.rounded()) }
+        return nil
+    }
+    func double(_ key: Key) -> Double? { (try? decodeIfPresent(Double.self, forKey: key)) ?? nil }
+    func bool(_ key: Key) -> Bool? { (try? decodeIfPresent(Bool.self, forKey: key)) ?? nil }
+    func list<T: Decodable>(_ key: Key, _ type: T.Type) -> [T] {
+        // One bad element must not cost the rest.
+        guard let raw = (try? decodeIfPresent([ObsLenient<T>].self, forKey: key)) ?? nil else { return [] }
+        return raw.compactMap(\.value)
+    }
+}
+
+/// Decodes to nil instead of throwing.
+struct ObsLenient<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+// MARK: - Notes, components, report
+
+struct ObservationNote: Decodable, Identifiable, Hashable {
+    let noteId: String?
+    let atSec: Double
+    let text: String
+    let code: String?
+    var id: String { noteId ?? "\(atSec)-\(text)" }
+
+    private enum K: String, CodingKey { case id, atSec, text, code }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        noteId = c.str(.id)
+        atSec = c.double(.atSec) ?? 0
+        text = c.str(.text) ?? ""
+        code = c.str(.code)
+    }
+}
+
+struct ObservationEvidenceMoment: Decodable, Hashable {
+    let kind: String
+    let timestampSec: Double
+    let text: String
+
+    private enum K: String, CodingKey { case kind, timestampSec, text }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        kind = c.str(.kind) ?? ""
+        timestampSec = c.double(.timestampSec) ?? 0
+        text = c.str(.text) ?? ""
+    }
+}
+
+struct ObservationComponent: Decodable, Identifiable {
+    var id: String { code }
+    let code: String
+    let name: String
+    let domain: String
+    let suggestedLevel: Int?
+    var level: Int?
+    let reason: String
+    let observed: Observed?
+    let notes: [ObservationNote]
+    let recording: [ObservationEvidenceMoment]
+    let disagreement: String?
+    let nextStep: String?
+
+    struct Observed: Decodable {
+        let question: String?
+        let answer: String?
+    }
+
+    private enum K: String, CodingKey { case code, name, domain, suggestedLevel, level, reason, observed, notes, recording, disagreement, nextStep }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        code = c.str(.code) ?? ""
+        name = c.str(.name) ?? ""
+        domain = c.str(.domain) ?? ""
+        suggestedLevel = c.int(.suggestedLevel)
+        level = c.int(.level)
+        reason = c.str(.reason) ?? ""
+        observed = (try? c.decodeIfPresent(Observed.self, forKey: .observed)) ?? nil
+        notes = c.list(.notes, ObservationNote.self)
+        recording = c.list(.recording, ObservationEvidenceMoment.self)
+        disagreement = c.str(.disagreement)
+        nextStep = c.str(.nextStep)
+    }
+}
+
+struct ObservationReport: Decodable {
+    let generatedAt: String?
+    let frameworkName: String?
+    let about: String?
+    let planVsLesson: String?
+    var planning: [PlanningComponent]?
+    var components: [ObservationComponent]
+    var comments: String?
+    let recordingMissing: Bool
+
+    private enum K: String, CodingKey { case generatedAt, frameworkName, about, planVsLesson, planning, components, comments, recordingMissing }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        generatedAt = c.str(.generatedAt)
+        frameworkName = c.str(.frameworkName)
+        about = c.str(.about)
+        planVsLesson = c.str(.planVsLesson)
+        let plan = (try? c.decodeIfPresent([ObsLenient<PlanningComponent>].self, forKey: .planning)) ?? nil
+        planning = plan?.compactMap(\.value)
+        components = c.list(.components, ObservationComponent.self)
+        comments = c.str(.comments)
+        recordingMissing = c.bool(.recordingMissing) ?? false
+    }
+}
+
+/// PlanningComponent's fields are `let`; a changed level is kept beside it.
+extension ObservationReport {
+    mutating func setLevel(_ level: Int?, code: String) {
+        for i in components.indices where components[i].code == code { components[i].level = level }
+    }
+}
+
+// MARK: - Observation
+
+/// What the list, the detail and the teacher's received view all read. One
+/// type for all three: the detail fields are simply absent on a list row.
+struct Observation: Decodable, Identifiable {
+    let id: String
+    let teacherId: String?
+    let teacherName: String
+    let lessonTitle: String?
+    let subject: String?
+    let gradeLevel: String?
+    let observedAt: String?
+    let durationSec: Double?
+    let status: String
+    let sentAt: String?
+    let recordingNow: Bool
+
+    // Detail (supervisor)
+    let failureReason: String?
+    let answers: [String: String]
+    let notes: [ObservationNote]
+    let closingNote: String?
+    let answeredAt: String?
+    let hasRecording: Bool
+    let sessionId: String?
+    let sessionStatus: String?
+    let plan: Plan?
+    var report: ObservationReport?
+
+    // Received (teacher)
+    let observerName: String?
+    let hasLesson: Bool
+
+    struct Plan: Decodable {
+        let label: String?
+        let sections: Int?
+    }
+
+    private enum K: String, CodingKey {
+        case id, teacherId, teacherName, lessonTitle, subject, gradeLevel, observedAt, durationSec, status, sentAt, recordingNow
+        case failureReason, answers, notes, closingNote, answeredAt, hasRecording, sessionId, sessionStatus, plan, report
+        case observerName, hasLesson
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        id = try c.decode(String.self, forKey: .id)
+        teacherId = c.str(.teacherId)
+        teacherName = c.str(.teacherName) ?? ""
+        lessonTitle = c.str(.lessonTitle)
+        subject = c.str(.subject)
+        gradeLevel = c.str(.gradeLevel)
+        observedAt = c.str(.observedAt)
+        durationSec = c.double(.durationSec)
+        status = c.str(.status) ?? ""
+        sentAt = c.str(.sentAt)
+        recordingNow = c.bool(.recordingNow) ?? false
+        failureReason = c.str(.failureReason)
+        // Values are option keys; anything that isn't a string is dropped.
+        if let raw = (try? c.decodeIfPresent([String: ObsLenient<String>].self, forKey: .answers)) ?? nil {
+            answers = raw.compactMapValues(\.value)
+        } else {
+            answers = [:]
+        }
+        notes = c.list(.notes, ObservationNote.self)
+        closingNote = c.str(.closingNote)
+        answeredAt = c.str(.answeredAt)
+        hasRecording = c.bool(.hasRecording) ?? false
+        sessionId = c.str(.sessionId)
+        sessionStatus = c.str(.sessionStatus)
+        plan = (try? c.decodeIfPresent(Plan.self, forKey: .plan)) ?? nil
+        report = (try? c.decodeIfPresent(ObservationReport.self, forKey: .report)) ?? nil
+        observerName = c.str(.observerName)
+        hasLesson = c.bool(.hasLesson) ?? false
+    }
+
+    var observedDate: Date? { ObservationFormat.date(observedAt) }
+}
+
+struct ObservableTeacher: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let email: String?
+    let subject: String?
+    let gradeLevel: String?
+    let mine: Bool
+
+    private enum K: String, CodingKey { case id, name, email, subject, gradeLevel, mine }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        id = try c.decode(String.self, forKey: .id)
+        email = c.str(.email)
+        name = c.str(.name) ?? email ?? ""
+        subject = c.str(.subject)
+        gradeLevel = c.str(.gradeLevel)
+        mine = c.bool(.mine) ?? false
+    }
+}
+
+struct ObservationNotesResponse: Decodable {
+    let notes: [ObservationNote]
+    private enum K: String, CodingKey { case notes }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        notes = c.list(.notes, ObservationNote.self)
+    }
+}
+
+// MARK: - The five questions (web/src/lib/observationQuestions.ts)
+
+struct ObservationQuestion: Identifiable {
+    let id: String
+    let codes: [String]
+    let title: String
+    let text: String
+    let options: [(key: String, label: String)]
+}
+
+enum ObservationQuestions {
+    private static let notObserved = (key: "not_observed", label: "Not observed")
+
+    /// Mirrors server/src/lib/observationReport.ts: the server only accepts
+    /// these ids and option keys.
+    static let all: [ObservationQuestion] = [
+        ObservationQuestion(
+            id: "management", codes: ["2c", "2d"], title: "Classroom management",
+            text: "How smoothly did routines, transitions, and student behavior support learning?",
+            options: [("smooth", "Smoothly"), ("some", "Some interruptions"), ("frequent", "Frequent interruptions"), notObserved]
+        ),
+        ObservationQuestion(
+            id: "climate", codes: ["2a"], title: "Classroom climate",
+            text: "How respectful and supportive were interactions among students and with the teacher?",
+            options: [("warm", "Warm and respectful"), ("mostly", "Mostly respectful"), ("unkind", "Some unkind or dismissive interactions"), notObserved]
+        ),
+        ObservationQuestion(
+            id: "understanding", codes: ["3d"], title: "Student understanding",
+            text: "Among the students whose work or responses you checked, how many showed understanding of the lesson?",
+            options: [("most", "Most"), ("some", "Some"), ("few", "Few"), notObserved]
+        ),
+        ObservationQuestion(
+            id: "physical", codes: ["2e"], title: "Physical organization",
+            text: "Did the room layout, visibility, and access to materials support student participation?",
+            options: [("yes", "Yes"), ("partly", "Partly"), ("no", "No"), notObserved]
+        ),
+        ObservationQuestion(
+            id: "engagement", codes: ["3c"], title: "Student engagement",
+            text: "About how many students were actively participating in the learning task?",
+            options: [("all", "All or almost all"), ("most", "Most"), ("half", "About half"), ("few", "Few"), notObserved]
+        ),
+    ]
+
+    /// Plain names for tagging a note with a component, in Danielson order.
+    static let noteTags: [(code: String, label: String)] = [
+        ("2a", "Classroom climate"),
+        ("2b", "Effort and persistence"),
+        ("2c", "Routines and transitions"),
+        ("2d", "Student behavior"),
+        ("2e", "Physical organization"),
+        ("3a", "What students are learning"),
+        ("3b", "Student discussion"),
+        ("3c", "Student engagement"),
+        ("3d", "Student understanding"),
+        ("3e", "Help for students who need it"),
+    ]
+
+    static func tagLabel(_ code: String?) -> String? {
+        guard let code else { return nil }
+        return noteTags.first { $0.code == code }?.label ?? code
+    }
+
+    /// Note starters for what the five questions don't ask.
+    static let notePrompts: [(code: String, label: String, placeholder: String)] = [
+        ("2b", "Effort and persistence", "Did students stick with hard parts, revise, care about getting it right?"),
+        ("3a", "What students said they were learning", "What did students say when you asked what they were learning and why?"),
+        ("3b", "Pair and group discussion", "Were pairs or groups discussing the content? How many?"),
+        ("3e", "Help for students who struggled or finished early", "What happened when students got stuck or finished early?"),
+    ]
+
+    static let grades = ["6", "7", "8", "9", "10", "11", "12"]
+}
+
+// MARK: - Formatting
+
+enum ObservationFormat {
+    static func date(_ iso: String?) -> Date? {
+        guard let iso else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: iso) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: iso)
+    }
+
+    static func clock(_ sec: Double) -> String {
+        let s = max(0, Int(sec))
+        return "\(s / 60):" + String(format: "%02d", s % 60)
+    }
+
+    static func shortDate(_ d: Date?) -> String? {
+        d.map { $0.formatted(.dateTime.month(.abbreviated).day().year()) }
+    }
+
+    static func longDate(_ d: Date?) -> String? {
+        d.map { $0.formatted(.dateTime.month(.wide).day().year()) }
+    }
+
+    static func time(_ d: Date?) -> String? {
+        d.map { $0.formatted(date: .omitted, time: .shortened) }
+    }
+
+    static func plainGrade(_ g: String?) -> String {
+        guard let g else { return "" }
+        return g.replacingOccurrences(of: "(st|nd|rd|th)$", with: "", options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// Mirrors `observationHeading` in web/src/components/ObservationReportView.tsx.
+    static func heading(teacherName: String, lessonTitle: String?, subject: String?, gradeLevel: String?, observedAt: String?, durationSec: Double?) -> String {
+        let lesson = lessonTitle ?? ""
+        let shownSubject: String? = {
+            guard let subject, !subject.isEmpty else { return nil }
+            return lesson.lowercased().contains(subject.lowercased()) ? nil : subject
+        }()
+        let gradeSubject = [gradeLevel.flatMap { $0.isEmpty ? nil : "Grade \(plainGrade($0))" }, shownSubject]
+            .compactMap { $0 }.joined(separator: " ")
+        let parts: [String?] = [
+            teacherName.isEmpty ? nil : teacherName,
+            lesson.isEmpty ? nil : lesson,
+            gradeSubject.isEmpty ? nil : gradeSubject,
+            shortDate(date(observedAt)),
+            durationSec.flatMap { $0 > 0 ? "\(max(1, Int(($0 / 60).rounded()))) min" : nil },
+        ]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func heading(_ o: Observation, includeTeacher: Bool = true, includeLesson: Bool = true) -> String {
+        heading(
+            teacherName: includeTeacher ? o.teacherName : "",
+            lessonTitle: includeLesson ? o.lessonTitle : nil,
+            subject: o.subject, gradeLevel: o.gradeLevel, observedAt: o.observedAt, durationSec: o.durationSec
+        )
+    }
+
+    /// The list's status pill (STATUS_LABEL on the web).
+    static func statusLabel(_ o: Observation) -> (label: String, fg: Color, bg: Color) {
+        if o.recordingNow { return ("Recording now", AppTheme.terracotta600, AppTheme.terracotta.opacity(0.15)) }
+        switch o.status {
+        case "recording": return ("Not recorded yet", AppTheme.textSecondary, AppTheme.cream)
+        case "transcribing", "transcribed", "no_recording": return ("In progress", AppTheme.terracotta600, AppTheme.goldTint)
+        case "pending", "generating": return ("Preparing report", AppTheme.terracotta600, AppTheme.goldTint)
+        case "draft": return ("Draft", AppTheme.forest, AppTheme.mintTint.opacity(0.7))
+        case "failed": return ("Needs a retry", AppTheme.terracotta600, AppTheme.terracotta.opacity(0.15))
+        case "sent": return ("Sent", AppTheme.cream, AppTheme.forest)
+        default: return (o.status.capitalized, AppTheme.textSecondary, AppTheme.cream)
+        }
+    }
+}

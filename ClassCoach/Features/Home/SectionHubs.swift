@@ -22,7 +22,7 @@ private let hubStyles: [(badge: Color, icon: Color, tint: Color)] = [
 
 /// One row, styled like Communication Coach's hub so the two read as the same
 /// kind of screen.
-private struct HubRow: View {
+struct HubRow: View {
     let index: Int
     let label: String
     let subtitle: String
@@ -49,6 +49,8 @@ private struct HubRow: View {
 }
 
 struct GrowHubView: View {
+    @EnvironmentObject private var authManager: AuthManager
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -69,6 +71,23 @@ struct GrowHubView: View {
                         HubRow(index: 1, label: "Practice", subtitle: "rehearse a moment", systemImage: "bubble.left.and.bubble.right.fill")
                     }
                     .buttonStyle(.plain)
+
+                    // Only once a supervisor has sent something, as on the web.
+                    if authManager.currentUser?.hasFromSupervisor == true {
+                        NavigationLink { FromMySupervisorView() } label: {
+                            HubRow(index: 2, label: "From my supervisor", subtitle: "observations & reviews", systemImage: "doc.text.fill")
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // A supervisor who also teaches reaches the workspace here;
+                    // one who doesn't gets it as their tabs (RootTabView).
+                    if authManager.currentUser?.isSupervisor == true {
+                        NavigationLink { SupervisorHubView() } label: {
+                            HubRow(index: 0, label: "Supervision", subtitle: "observations, plan eval, self evaluations", systemImage: "eye.fill")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding()
             }

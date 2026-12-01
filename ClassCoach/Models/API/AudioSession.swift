@@ -182,6 +182,12 @@ struct AudioRubricComponent: Decodable, Identifiable {
     /// framework's descriptors are licensed). Keyed by code so older lenses
     /// show it too. Mirrors web/src/components/RubricLevel.tsx.
     static let about: [String: String] = [
+        "1a": "Whether the plan shows a sound grasp of the content and of how this content is best taught.",
+        "1b": "Whether the plan takes these particular students into account: what they already know, what they need, and who they are.",
+        "1c": "How clearly the plan says what students will learn and be able to do, and whether that asks for real thinking.",
+        "1d": "Whether the materials, texts and tools chosen serve what students are meant to learn.",
+        "1e": "Whether the activities, grouping and timing build step by step toward the learning goals.",
+        "1f": "How the plan checks what students learned, what counts as success, and how results would shape what comes next.",
         "2a": "How the teacher and students treat each other: warmth, respect, and every student feeling they belong.",
         "2b": "Whether the room treats the work as important and worth the effort: high expectations, persistence, and pride in getting it right.",
         "2c": "How smoothly routines, transitions and group work run, so little time is lost and students know what to do.",
@@ -325,6 +331,121 @@ struct AudioRubricLens: Decodable {
     let scored: Bool?
     let components: [AudioRubricComponent]
     let notObservable: [AudioRubricNotObservable]
+    /// The lesson plan attached for Domain 1, and what was read from it.
+    /// Both optional: older lenses and lessons without a plan have neither.
+    let plan: SelfEvalAttachedPlan?
+    let planning: SelfEvalPlanning?
+
+    private enum CodingKeys: String, CodingKey {
+        case framework, frameworkName, generatedAt, scored, components, notObservable, plan, planning
+    }
+
+    // The session decodes the whole lens with `try?`, so a plan stored in a
+    // shape this build doesn't expect must cost only Domain 1, never the
+    // teacher's Domains 2 and 3.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        framework = try c.decode(String.self, forKey: .framework)
+        frameworkName = try c.decode(String.self, forKey: .frameworkName)
+        generatedAt = try c.decode(String.self, forKey: .generatedAt)
+        scored = try? c.decodeIfPresent(Bool.self, forKey: .scored)
+        components = try c.decode([AudioRubricComponent].self, forKey: .components)
+        notObservable = try c.decode([AudioRubricNotObservable].self, forKey: .notObservable)
+        plan = try? c.decodeIfPresent(SelfEvalAttachedPlan.self, forKey: .plan)
+        planning = try? c.decodeIfPresent(SelfEvalPlanning.self, forKey: .planning)
+    }
+}
+
+struct SelfEvalAttachedPlan: Decodable {
+    let source: String?
+    let label: String
+    let lessonPlanId: String?
+    let sections: [PlanSection]?
+    let attachedAt: String?
+}
+
+struct SelfEvalPlanning: Decodable {
+    let generatedAt: String?
+    let components: [PlanningComponent]
+}
+
+/// One section of a lesson plan as the server split it (`ref` is its heading
+/// or position). Mirrors `PlanSection` in web/src/lib/api.ts.
+struct PlanSection: Decodable, Hashable {
+    let ref: String
+    let text: String
+}
+
+/// A Domain 1 component read from a lesson plan. Shared by the teacher's Self
+/// Evaluation, observation reports and Lesson Plan Eval. Mirrors
+/// `PlanningComponent` in web/src/lib/api.ts; lenient on purpose.
+struct PlanningComponent: Decodable, Identifiable {
+    var id: String { code }
+    let code: String
+    let name: String
+    let domain: String?
+    /// Nil = the plan says too little to place it.
+    let level: Int?
+    let explanation: String?
+    let excerpts: [PlanExcerpt]?
+    let teacherNote: String?
+
+    struct PlanExcerpt: Decodable, Hashable {
+        let ref: String?
+        let text: String
+    }
+}
+
+/// The report a teacher sends their supervisor, exactly as previewed
+/// (server lib/selfEvalReport.ts). Mirrors `SharedSelfEvalReport` in
+/// web/src/lib/api.ts. Everything that can be absent is optional.
+struct SharedSelfEvalReport: Decodable {
+    let version: Int?
+    let builtAt: String?
+    let frameworkName: String?
+    let about: About?
+    let planning: Planning?
+    let components: [Component]
+    let notObservable: [AudioRubricNotObservable]?
+    let additionalContent: AdditionalContent?
+    /// What the teacher asked the supervisor to give feedback on.
+    let feedbackRequest: String?
+
+    struct About: Decodable {
+        let heading: String?
+        let text: String
+    }
+
+    struct Planning: Decodable {
+        let label: String?
+        let components: [PlanningComponent]
+        let fullPlan: [PlanSection]?
+    }
+
+    struct Component: Decodable, Identifiable {
+        var id: String { code }
+        let code: String
+        let name: String
+        let domain: String
+        let level: Int?
+        let summary: String?
+        let nextStep: String?
+        let evidence: [AudioRubricEvidence]?
+        let teacherNote: String?
+        let contentNotes: [AudioContentNote]?
+    }
+
+    struct AdditionalContent: Decodable {
+        let notes: [AudioContentNote]?
+        let waysIn: [String]?
+    }
+}
+
+/// `POST /api/audio-sessions/:id/self-eval/preview`.
+struct SelfEvalPreview: Decodable {
+    let supervisorName: String?
+    let report: SharedSelfEvalReport
+    let aboutError: String?
 }
 
 /// Mirrors `web/src/lib/api.ts`'s `AudioEscalation` — whether a bid for the

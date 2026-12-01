@@ -11,13 +11,19 @@ struct RubricLensTab: View {
 
     @State private var generating = false
     @State private var error: String?
-    @State private var noteComponent: AudioRubricComponent?
+    @State private var noteComponent: NoteTarget?
     @State private var noteDraft = ""
     @State private var savingNote = false
     @State private var noteError: String?
-    @State private var share: SelfEvalShareState?
-    @State private var sharing = false
-    @State private var shareError: String?
+
+    /// The component a note is being written for: a Domain 2/3 component or
+    /// a Domain 1 one read from the plan.
+    struct NoteTarget: Identifiable {
+        var id: String { code }
+        let code: String
+        let name: String
+        let teacherNote: String?
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -92,7 +98,10 @@ struct RubricLensTab: View {
         .background(AppTheme.goldTint.opacity(0.4), in: RoundedRectangle(cornerRadius: 14))
 
         if lens.scored == true {
-            shareBar
+            SelfEvalShareBar(sessionId: session.id)
+            SelfEvalPlanningSection(session: session, lens: lens, locked: locked, onUpdate: onUpdate) { code, name, note in
+                teacherNote(NoteTarget(code: code, name: name, teacherNote: note))
+            }
         }
 
         if lens.scored != true && !locked {
@@ -128,83 +137,6 @@ struct RubricLensTab: View {
         }
     }
 
-    // Share this lesson's Self Evaluation with the supervisor a superadmin
-    // assigned — the teacher's choice, and undoable. Mirrors the web's
-    // SelfEvalShareBar.
-    @ViewBuilder
-    private var shareBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let feedback = share?.feedback {
-                // Stays the teacher's to read even after sharing stops.
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Feedback from \(feedback.fromName ?? "your supervisor")\(sharedDate(feedback.at).replacingOccurrences(of: " on ", with: " · "))".uppercased())
-                        .font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.forest)
-                    Text(feedback.text).font(.subheadline).foregroundStyle(AppTheme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(AppTheme.mintTint.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
-            }
-            if let share {
-                if let name = share.supervisorName {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(share.sharedAt != nil ? "Shared with \(name)\(sharedDate(share.sharedAt))" : "Share with my supervisor")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.forest)
-                        Text("\(name) \(share.sharedAt != nil ? "can see" : "will see") the lesson's title, the levels, the moments behind them, the next steps and your notes, and can write feedback back to you. Not the recording, the transcript or the rest of the report.")
-                            .font(.caption).foregroundStyle(AppTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if share.sharedAt != nil {
-                            Button(sharing ? "Stopping..." : "Stop sharing") { Task { await setShare(false) } }
-                                .font(.footnote.weight(.semibold)).foregroundStyle(AppTheme.forest)
-                                .padding(.horizontal, 14).padding(.vertical, 7)
-                                .overlay(Capsule().strokeBorder(AppTheme.hairline))
-                                .disabled(sharing)
-                        } else {
-                            Button(sharing ? "Sharing..." : "Share with \(name)") { Task { await setShare(true) } }
-                                .font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 14).padding(.vertical, 7)
-                                .background(sharing ? AppTheme.textSecondary : AppTheme.forest, in: Capsule())
-                                .disabled(sharing)
-                        }
-                        if let shareError {
-                            Text(shareError).font(.footnote).foregroundStyle(AppTheme.terracotta600)
-                        }
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(AppTheme.hairline))
-                } else {
-                    Text("No supervisor is assigned to you yet, so this Self Evaluation can't be shared. Your school sets this up.")
-                        .font(.caption).foregroundStyle(AppTheme.textSecondary)
-                }
-            }
-        }
-        .task(id: session.id) {
-            share = try? await AudioCoachingService.fetchSelfEvalShare(sessionId: session.id)
-        }
-    }
-
-    private func sharedDate(_ iso: String?) -> String {
-        guard let iso else { return "" }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return "" }
-        return " on " + date.formatted(date: .abbreviated, time: .omitted)
-    }
-
-    private func setShare(_ on: Bool) async {
-        sharing = true
-        shareError = nil
-        do {
-            share = try await AudioCoachingService.setSelfEvalShare(sessionId: session.id, share: on)
-        } catch {
-            shareError = error.localizedDescription
-        }
-        sharing = false
-    }
-
     private func domains(_ lens: AudioRubricLens) -> [String] {
         var seen: [String] = []
         for component in lens.components where !seen.contains(component.domain) {
@@ -215,17 +147,7 @@ struct RubricLensTab: View {
 
     private func componentCard(_ component: AudioRubricComponent, scored: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(component.code)
-                    .font(.caption.weight(.bold)).foregroundStyle(AppTheme.forest)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(AppTheme.gold, in: RoundedRectangle(cornerRadius: 5))
-                Text(component.name)
-                    .font(.subheadline.weight(.bold)).foregroundStyle(AppTheme.forest)
-            }
-            if let about = AudioRubricComponent.about[component.code] {
-                Text(about).font(.caption.italic()).foregroundStyle(AppTheme.textSecondary)
-            }
+            RubricComponentHeader(code: component.code, name: component.name)
             Text(component.audibility == "strong" ? "Audio shows this well" : "Audio shows part of this")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(component.audibility == "strong" ? AppTheme.forest : AppTheme.textSecondary)
@@ -233,8 +155,7 @@ struct RubricLensTab: View {
                 .background(component.audibility == "strong" ? AppTheme.mintTint : AppTheme.surface, in: Capsule())
 
             if scored {
-                levelBadge(component.level)
-                levelGuide(code: component.code, level: component.level)
+                RubricLevelBadge(level: component.level, code: component.code)
             }
 
             Text(component.summary).font(.subheadline).foregroundStyle(AppTheme.textPrimary)
@@ -262,7 +183,7 @@ struct RubricLensTab: View {
             }
 
             if scored {
-                teacherNote(component)
+                teacherNote(NoteTarget(code: component.code, name: component.name, teacherNote: component.teacherNote))
             }
         }
         .padding(14)
@@ -271,74 +192,8 @@ struct RubricLensTab: View {
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(AppTheme.hairline))
     }
 
-    // Four steps, filled up to the level, with the framework's name beside it —
-    // or a dashed "not enough evidence" when the recording couldn't place it.
     @ViewBuilder
-    private func levelBadge(_ level: Int?) -> some View {
-        if let level, let name = AudioRubricComponent.levelNames[level] {
-            HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    ForEach(1...4, id: \.self) { step in
-                        Capsule()
-                            .fill(step <= level ? levelColor(level) : AppTheme.hairline)
-                            .frame(width: 24, height: 8)
-                    }
-                }
-                .accessibilityHidden(true)
-                Text("Level \(level) · \(name)")
-                    .font(.subheadline.weight(.bold)).foregroundStyle(AppTheme.forest)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Level \(level) of 4: \(name)")
-        } else {
-            Text("Not enough evidence in this recording")
-                .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.textSecondary)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .overlay(Capsule().strokeBorder(AppTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-        }
-    }
-
-    // A closed "What this level looks like": the level given and the next one up.
-    @ViewBuilder
-    private func levelGuide(code: String, level: Int?) -> some View {
-        if let level, let looks = AudioRubricComponent.levelLooksLike[code], looks.count == 4,
-           let name = AudioRubricComponent.levelNames[level] {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Level \(level) · \(name)").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.textSecondary)
-                        Text(looks[level - 1]).font(.footnote).foregroundStyle(AppTheme.textPrimary)
-                    }
-                    if level < 4, let nextName = AudioRubricComponent.levelNames[level + 1] {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Next step up: Level \(level + 1) · \(nextName)").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.textSecondary)
-                            Text(looks[level]).font(.footnote).foregroundStyle(AppTheme.textPrimary)
-                        }
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppTheme.hairline))
-                .padding(.top, 4)
-            } label: {
-                Text("What this level looks like").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.forest)
-            }
-            .tint(AppTheme.forest)
-        }
-    }
-
-    private func levelColor(_ level: Int) -> Color {
-        switch level {
-        case 1: return AppTheme.terracotta
-        case 2: return AppTheme.gold
-        case 3: return Color(hex: 0x4F9187)
-        default: return AppTheme.forest
-        }
-    }
-
-    @ViewBuilder
-    private func teacherNote(_ component: AudioRubricComponent) -> some View {
+    private func teacherNote(_ component: NoteTarget) -> some View {
         if let note = component.teacherNote, !note.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -360,13 +215,13 @@ struct RubricLensTab: View {
         }
     }
 
-    private func openNote(_ component: AudioRubricComponent) {
+    private func openNote(_ component: NoteTarget) {
         noteDraft = component.teacherNote ?? ""
         noteError = nil
         noteComponent = component
     }
 
-    private func noteSheet(_ component: AudioRubricComponent) -> some View {
+    private func noteSheet(_ component: NoteTarget) -> some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(component.code) \(component.name)")
@@ -410,7 +265,7 @@ struct RubricLensTab: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func saveNote(_ component: AudioRubricComponent, text: String) async {
+    private func saveNote(_ component: NoteTarget, text: String) async {
         savingNote = true
         noteError = nil
         do {

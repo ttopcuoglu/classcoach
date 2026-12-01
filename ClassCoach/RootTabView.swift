@@ -17,6 +17,11 @@ struct RootTabView: View {
                     onAgree: { consentedIds = (consentedIds.isEmpty ? "" : consentedIds + ",") + user.id },
                     onDecline: { authManager.signOut() }
                 )
+            } else if authManager.currentUser?.isSupervisorOnly == true {
+                // A supervisor who doesn't teach: only the supervisor
+                // workspace, none of the teacher tools (the web's rule,
+                // 2026-11-24).
+                SupervisorTabsView()
             } else if authManager.currentUser != nil {
                 // Five slots, the same five the web's bar settled on: Home,
                 // Talk, Grow, Plan, You. Five is also the most a phone's

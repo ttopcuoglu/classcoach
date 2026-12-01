@@ -7,6 +7,21 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		54D9588137DB09F0B870EDD4 /* SelfEvalReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3235465574455FBB568A94D /* SelfEvalReportView.swift */; };
+		92CC49149937BDA4B06A4F50 /* SelfEvalPlanning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 397EA933E7C8A08997048D29 /* SelfEvalPlanning.swift */; };
+		DD50A662F0B4F6C3B6C68BFF /* ObservationModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C95A3ECBE201ECE16004891 /* ObservationModels.swift */; };
+		D52421CC939E17D4256BA5AD /* ObservationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44778879923B9E65BF0DA84E /* ObservationService.swift */; };
+		16A6CBF8EBAAEB91E9378EBD /* ObserverViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA91DE8C0EFFEA954DC0FE3D /* ObserverViews.swift */; };
+		40036AC6D1BA7F1A28AFA618 /* ObservationRecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEF2C5AE701937FE2040583 /* ObservationRecordView.swift */; };
+		98FDC070C9C9D378C0A42A94 /* ObservationReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C78B0281B466013E878EAFBD /* ObservationReportView.swift */; };
+		6B204CDFD9DBFB02D4841049 /* ReceivedObservationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD97A9DE12D60643268E99D /* ReceivedObservationsView.swift */; };
+		0EBF14F9DF75A16010843C35 /* SupervisorHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9846F65D5C4FDB3C65BE8123 /* SupervisorHomeView.swift */; };
+		611BC608D800AF92DCDD305E /* FromMySupervisorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 646F13C4A46A35DE58C744D7 /* FromMySupervisorView.swift */; };
+		6EF43C18E020E57EDB156128 /* PlanReviewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A6C3D53EE61334F4560B14 /* PlanReviewModels.swift */; };
+		DA0A82BD3B704AAF7172F2CE /* PlanReviewService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D38F440EE42A15FC666CDE6 /* PlanReviewService.swift */; };
+		76EF39523C23914209701F49 /* PlanReviewViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 663737825C483220C6DECDE9 /* PlanReviewViews.swift */; };
+		8C20F5732370148A79B670ED /* ReceivedPlanReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0657BC523BD4A2DC7A756D31 /* ReceivedPlanReviewView.swift */; };
+		41BF02D8AE40C97E9FCD247C /* SharedSelfEvalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB492BB34559F93469D07542 /* SharedSelfEvalsView.swift */; };
 		6E0865BF41564343B1AC4891 /* ClassCoachApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90D5F200EF44D25A77A1BD9 /* ClassCoachApp.swift */; };
 		28F6A3F89BF8493590BFD41B /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A759680D3EB3426185FB0FC3 /* RootTabView.swift */; };
 		5109BAD9B328467AB9BC7D6D /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF111404EA184773AA7D0998 /* AppTheme.swift */; };
@@ -103,6 +118,21 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		E3235465574455FBB568A94D /* SelfEvalReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfEvalReportView.swift; sourceTree = "<group>"; };
+		397EA933E7C8A08997048D29 /* SelfEvalPlanning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfEvalPlanning.swift; sourceTree = "<group>"; };
+		8C95A3ECBE201ECE16004891 /* ObservationModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObservationModels.swift; sourceTree = "<group>"; };
+		44778879923B9E65BF0DA84E /* ObservationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObservationService.swift; sourceTree = "<group>"; };
+		AA91DE8C0EFFEA954DC0FE3D /* ObserverViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObserverViews.swift; sourceTree = "<group>"; };
+		0EEF2C5AE701937FE2040583 /* ObservationRecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObservationRecordView.swift; sourceTree = "<group>"; };
+		C78B0281B466013E878EAFBD /* ObservationReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObservationReportView.swift; sourceTree = "<group>"; };
+		4CD97A9DE12D60643268E99D /* ReceivedObservationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceivedObservationsView.swift; sourceTree = "<group>"; };
+		9846F65D5C4FDB3C65BE8123 /* SupervisorHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupervisorHomeView.swift; sourceTree = "<group>"; };
+		646F13C4A46A35DE58C744D7 /* FromMySupervisorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FromMySupervisorView.swift; sourceTree = "<group>"; };
+		75A6C3D53EE61334F4560B14 /* PlanReviewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanReviewModels.swift; sourceTree = "<group>"; };
+		2D38F440EE42A15FC666CDE6 /* PlanReviewService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanReviewService.swift; sourceTree = "<group>"; };
+		663737825C483220C6DECDE9 /* PlanReviewViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanReviewViews.swift; sourceTree = "<group>"; };
+		0657BC523BD4A2DC7A756D31 /* ReceivedPlanReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceivedPlanReviewView.swift; sourceTree = "<group>"; };
+		BB492BB34559F93469D07542 /* SharedSelfEvalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSelfEvalsView.swift; sourceTree = "<group>"; };
 		E90D5F200EF44D25A77A1BD9 /* ClassCoachApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassCoachApp.swift; sourceTree = "<group>"; };
 		A759680D3EB3426185FB0FC3 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		AF111404EA184773AA7D0998 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
@@ -299,8 +329,37 @@
 				44A506547E6FFCE130035CE9 /* CheatSheet */,
 				94B7FFBE58A1593E1C37239A /* FirstThirtyDays */,
 				C85367DC90EF491687F082D9 /* Profile */,
+				90AD63BF6DAFA65080ED81AB /* Observations */,
+				B2A29D19F33CFB1ADA9B4834 /* Supervision */,
 			);
 			path = Features;
+			sourceTree = "<group>";
+		};
+		90AD63BF6DAFA65080ED81AB /* Observations */ = {
+			isa = PBXGroup;
+			children = (
+				8C95A3ECBE201ECE16004891 /* ObservationModels.swift */,
+				44778879923B9E65BF0DA84E /* ObservationService.swift */,
+				AA91DE8C0EFFEA954DC0FE3D /* ObserverViews.swift */,
+				0EEF2C5AE701937FE2040583 /* ObservationRecordView.swift */,
+				C78B0281B466013E878EAFBD /* ObservationReportView.swift */,
+				4CD97A9DE12D60643268E99D /* ReceivedObservationsView.swift */,
+			);
+			path = Observations;
+			sourceTree = "<group>";
+		};
+		B2A29D19F33CFB1ADA9B4834 /* Supervision */ = {
+			isa = PBXGroup;
+			children = (
+				9846F65D5C4FDB3C65BE8123 /* SupervisorHomeView.swift */,
+				646F13C4A46A35DE58C744D7 /* FromMySupervisorView.swift */,
+				75A6C3D53EE61334F4560B14 /* PlanReviewModels.swift */,
+				2D38F440EE42A15FC666CDE6 /* PlanReviewService.swift */,
+				663737825C483220C6DECDE9 /* PlanReviewViews.swift */,
+				0657BC523BD4A2DC7A756D31 /* ReceivedPlanReviewView.swift */,
+				BB492BB34559F93469D07542 /* SharedSelfEvalsView.swift */,
+			);
+			path = Supervision;
 			sourceTree = "<group>";
 		};
 		44A506547E6FFCE130035CE9 /* CheatSheet */ = {
@@ -334,6 +393,8 @@
 		C232F5E32BD59813C815B9BD /* AudioCoaching */ = {
 			isa = PBXGroup;
 			children = (
+				E3235465574455FBB568A94D /* SelfEvalReportView.swift */,
+				397EA933E7C8A08997048D29 /* SelfEvalPlanning.swift */,
 				90C5504DBFC097019C17F24C /* WatchRecordingReceiver.swift */,
 				B8892F7A1BF280494A988922 /* AudioCoachingView.swift */,
 				327797D3C4B2F09DEF6D0800 /* AudioCoachingService.swift */,
@@ -632,6 +693,21 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				54D9588137DB09F0B870EDD4 /* SelfEvalReportView.swift in Sources */,
+				92CC49149937BDA4B06A4F50 /* SelfEvalPlanning.swift in Sources */,
+				DD50A662F0B4F6C3B6C68BFF /* ObservationModels.swift in Sources */,
+				D52421CC939E17D4256BA5AD /* ObservationService.swift in Sources */,
+				16A6CBF8EBAAEB91E9378EBD /* ObserverViews.swift in Sources */,
+				40036AC6D1BA7F1A28AFA618 /* ObservationRecordView.swift in Sources */,
+				98FDC070C9C9D378C0A42A94 /* ObservationReportView.swift in Sources */,
+				6B204CDFD9DBFB02D4841049 /* ReceivedObservationsView.swift in Sources */,
+				0EBF14F9DF75A16010843C35 /* SupervisorHomeView.swift in Sources */,
+				611BC608D800AF92DCDD305E /* FromMySupervisorView.swift in Sources */,
+				6EF43C18E020E57EDB156128 /* PlanReviewModels.swift in Sources */,
+				DA0A82BD3B704AAF7172F2CE /* PlanReviewService.swift in Sources */,
+				76EF39523C23914209701F49 /* PlanReviewViews.swift in Sources */,
+				8C20F5732370148A79B670ED /* ReceivedPlanReviewView.swift in Sources */,
+				41BF02D8AE40C97E9FCD247C /* SharedSelfEvalsView.swift in Sources */,
 				23293F6CA5FCD6B6BDB98E61 /* WatchRecordingTransfer.swift in Sources */,
 				693ED75CFF6DF1FE3CD6FC2D /* WatchRecordingReceiver.swift in Sources */,
 				6E0865BF41564343B1AC4891 /* ClassCoachApp.swift in Sources */,

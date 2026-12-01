@@ -31,6 +31,19 @@ struct User: Codable, Identifiable {
     /// When the teacher went through the before-your-first-recording notice
     /// (see `RecordingNotice`). Nil until then, and on an older server.
     let recordingNoticeAt: String?
+    /// How many teachers this person supervises; only /me sends it. Any
+    /// supervisor gets the supervisor workspace.
+    let supervisesCount: Int?
+    /// Observations and lesson plan reviews a supervisor sent this person.
+    let observationsReceived: Int?
+    let planReviewsReceived: Int?
+    /// A supervisor who also teaches keeps the teacher tools (set by the
+    /// school admin). Without it a supervisor sees only the workspace.
+    let alsoTeaches: Bool?
+
+    var isSupervisor: Bool { (supervisesCount ?? 0) > 0 }
+    var isSupervisorOnly: Bool { isSupervisor && alsoTeaches != true }
+    var hasFromSupervisor: Bool { (observationsReceived ?? 0) + (planReviewsReceived ?? 0) > 0 }
 
     struct Organization: Codable {
         let name: String
