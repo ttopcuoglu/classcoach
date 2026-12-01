@@ -10,7 +10,11 @@ import Security
 final class AuthManager: ObservableObject {
     static let shared = AuthManager()
 
-    @Published private(set) var currentUser: User?
+    @Published private(set) var currentUser: User? {
+        // The watch has no sign-in; it learns from here whether to record
+        // lessons, observations or both.
+        didSet { WatchRecordingReceiver.shared.updateRole(for: currentUser) }
+    }
     @Published private(set) var isRestoringSession = true
 
     private(set) var token: String? {

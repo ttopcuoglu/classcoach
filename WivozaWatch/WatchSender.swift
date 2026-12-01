@@ -21,6 +21,9 @@ final class WatchSender: NSObject, ObservableObject {
     /// False when the Wivoza iPhone app is not on the paired phone, which is
     /// the one case where waiting will never deliver anything.
     @Published private(set) var companionInstalled = true
+    /// Lessons, observations, or both — from the phone's signed-in account.
+    /// Kept on the watch so it holds when the phone is out of reach.
+    @Published private(set) var role: WatchRole = WatchRole(rawValue: UserDefaults.standard.string(forKey: "watchRole") ?? "") ?? .teacher
 
     /// The recording in progress is on disk too, and must not be sent while
     /// it is still being written.
@@ -56,6 +59,12 @@ final class WatchSender: NSObject, ObservableObject {
         }
     }
 
+    fileprivate func apply(_ context: [String: Any]) {
+        guard let raw = context[WatchRole.contextKey] as? String, let next = WatchRole(rawValue: raw) else { return }
+        role = next
+        UserDefaults.standard.set(raw, forKey: "watchRole")
+    }
+
     private func refreshPending() {
         pendingCount = WatchRecordingStore.stored().filter { $0.recordingId != activeRecordingId }.count
     }
@@ -63,7 +72,15 @@ final class WatchSender: NSObject, ObservableObject {
 
 extension WatchSender: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        Task { @MainActor in self.resendPending() }
+        let context = session.receivedApplicationContext
+        Task { @MainActor in
+            self.apply(context)
+            self.resendPending()
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        Task { @MainActor in self.apply(applicationContext) }
     }
 
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {

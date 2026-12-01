@@ -251,6 +251,20 @@ final class ObservationRecorder: NSObject, ObservableObject {
     func discard(_ p: Pending) {
         Self.remove(p.observationId)
     }
+
+    /// Takes over a recording made on the Apple Watch: the file moves into
+    /// this phone's observation recordings with its manifest, so if the send
+    /// that follows fails it is offered back on the Observations page like
+    /// any recording left on the phone.
+    static func adopt(fileURL: URL, observationId: String, sessionId: String?, durationSec: Double, startedAt: Date) throws -> Pending {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let dest = audioURL(observationId)
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.moveItem(at: fileURL, to: dest)
+        let p = Pending(observationId: observationId, sessionId: sessionId, durationSec: durationSec, startedAt: startedAt)
+        save(p)
+        return p
+    }
 }
 
 // MARK: - Shared bits

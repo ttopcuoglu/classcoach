@@ -42,6 +42,8 @@ final class WatchRecorder: NSObject, ObservableObject {
 
     private var recorder: AVAudioRecorder?
     private var transfer: WatchRecordingTransfer?
+    /// What the recording in progress is, for the screen's wording.
+    var recordingKind: WatchRecordingTransfer.Kind { transfer?.kind ?? .lesson }
     private var accumulatedSec: Double = 0
     private var runStart: Date?
     private var timer: Timer?
@@ -66,7 +68,7 @@ final class WatchRecorder: NSObject, ObservableObject {
         }
     }
 
-    func start() async -> Bool {
+    func start(kind: WatchRecordingTransfer.Kind = .lesson) async -> Bool {
         guard phase == .idle else { return false }
         guard await AVAudioApplication.requestRecordPermission() else {
             permissionDenied = true
@@ -78,7 +80,8 @@ final class WatchRecorder: NSObject, ObservableObject {
             recordingId: UUID().uuidString,
             startedAt: Date(),
             durationSec: 0,
-            levelTrace: []
+            levelTrace: [],
+            kind: kind
         )
         do {
             let session = AVAudioSession.sharedInstance()
@@ -210,7 +213,8 @@ final class WatchRecorder: NSObject, ObservableObject {
             recordingId: transfer.recordingId,
             startedAt: transfer.startedAt,
             durationSec: elapsedSec,
-            levelTrace: levelTrace
+            levelTrace: levelTrace,
+            kind: transfer.kind
         )
         try? WatchRecordingStore.save(updated)
         self.transfer = updated

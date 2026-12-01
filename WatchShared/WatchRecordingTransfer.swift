@@ -23,12 +23,21 @@ struct WatchRecordingTransfer {
     /// One loudness value a second on the same 0...1 scale as `AudioRecorder`,
     /// so a watch lesson and a phone lesson sit on the same axis.
     let levelTrace: [Double]
+    /// A teacher's own lesson (Lesson Debrief) or a supervisor's classroom
+    /// observation (Observations). Absent on recordings made before
+    /// observations existed, which are lessons.
+    let kind: Kind
+
+    enum Kind: String, Codable {
+        case lesson, observation
+    }
 
     private enum Key {
         static let recordingId = "recordingId"
         static let startedAt = "startedAt"
         static let durationSec = "durationSec"
         static let levelTrace = "levelTrace"
+        static let kind = "kind"
     }
 
     var metadata: [String: Any] {
@@ -37,14 +46,16 @@ struct WatchRecordingTransfer {
             Key.startedAt: startedAt.timeIntervalSince1970,
             Key.durationSec: durationSec,
             Key.levelTrace: levelTrace,
+            Key.kind: kind.rawValue,
         ]
     }
 
-    init(recordingId: String, startedAt: Date, durationSec: Double, levelTrace: [Double]) {
+    init(recordingId: String, startedAt: Date, durationSec: Double, levelTrace: [Double], kind: Kind = .lesson) {
         self.recordingId = recordingId
         self.startedAt = startedAt
         self.durationSec = durationSec
         self.levelTrace = levelTrace
+        self.kind = kind
     }
 
     init?(metadata: [String: Any]?) {
@@ -57,7 +68,37 @@ struct WatchRecordingTransfer {
         self.startedAt = Date(timeIntervalSince1970: startedAt)
         self.durationSec = durationSec
         self.levelTrace = metadata[Key.levelTrace] as? [Double] ?? []
+        self.kind = (metadata[Key.kind] as? String).flatMap(Kind.init(rawValue:)) ?? .lesson
     }
 }
 
-extension WatchRecordingTransfer: Codable {}
+extension WatchRecordingTransfer: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case recordingId, startedAt, durationSec, levelTrace, kind
+    }
+
+    // By hand so a recording stored before `kind` existed (on the watch, or
+    // in the phone's inbox) still decodes, as a lesson.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        recordingId = try c.decode(String.self, forKey: .recordingId)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        durationSec = try c.decode(Double.self, forKey: .durationSec)
+        levelTrace = try c.decodeIfPresent([Double].self, forKey: .levelTrace) ?? []
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .lesson
+    }
+}
+
+/// What the phone tells the watch about the signed-in account, through
+/// WatchConnectivity's application context, so the watch (which has no
+/// sign-in) knows whether to record lessons, observations, or offer both.
+enum WatchRole: String {
+    /// A teacher, or no one signed in: lessons only, as always.
+    case teacher
+    /// A supervisor who doesn't teach: observations only.
+    case supervisor
+    /// A supervisor who also teaches: the watch asks which.
+    case both
+
+    static let contextKey = "role"
+}

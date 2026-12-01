@@ -26,6 +26,9 @@ final class WatchRecordingReceiver: NSObject {
     static let didStartUpload = Notification.Name("WatchRecordingReceiverDidStartUpload")
 
     private var processing = false
+    /// Sent to the watch whenever the account changes, and again once the
+    /// session activates (an update before that is dropped).
+    private var role: WatchRole = .teacher
 
     /// Recording ids already turned into sessions. The watch re-sends any
     /// file it never heard finish, and without this a dropped confirmation
@@ -37,6 +40,24 @@ final class WatchRecordingReceiver: NSObject {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
+    }
+
+    func updateRole(for user: User?) {
+        let next: WatchRole
+        if let user, user.isSupervisor {
+            next = user.isSupervisorOnly ? .supervisor : .both
+        } else {
+            next = .teacher
+        }
+        role = next
+        pushRole()
+    }
+
+    fileprivate func pushRole() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        try? session.updateApplicationContext([WatchRole.contextKey: role.rawValue])
     }
 
     /// Sends everything waiting in the inbox. Stops at the first failure and
@@ -63,6 +84,16 @@ final class WatchRecordingReceiver: NSObject {
 
     private func deliver(_ item: InboxItem) async throws {
         let transfer = item.transfer
+        if transfer.kind == .observation {
+            do {
+                try await deliverObservation(item)
+                return
+            } catch APIError.server(let status, _) where status == 403 {
+                // This account can't observe (no longer a supervisor, or a
+                // different account signed in): kept as a lesson rather
+                // than stuck in the inbox, holding up everything behind it.
+            }
+        }
         let session = try await AudioCoachingService.createSession(teacherName: nil)
 
         // From here the lesson belongs to RecordingStore, exactly like a
@@ -86,6 +117,35 @@ final class WatchRecordingReceiver: NSObject {
             durationSec: transfer.durationSec,
             levelTrace: transfer.levelTrace.isEmpty ? nil : transfer.levelTrace
         )
+        NotificationCenter.default.post(name: Self.didStartUpload, object: nil)
+    }
+
+    /// A supervisor's observation recorded on the watch: a new observation,
+    /// dated when the watch started, with the audio sent through the same
+    /// upload a phone observation uses. It waits in Observations for who was
+    /// observed and the five questions, as after Stop on the phone. Not
+    /// marked recording, so it never locks Record on another device.
+    private func deliverObservation(_ item: InboxItem) async throws {
+        let transfer = item.transfer
+        let created: Observation = try await APIClient.shared.request(
+            "/api/observations", method: "POST", body: ["force": ObservationJSON.bool(true)]
+        )
+        let iso = ISO8601DateFormatter().string(from: transfer.startedAt)
+        let obs = (try? await ObservationService.update(created.id, ["observedAt": .string(iso)])) ?? created
+
+        let pending = try ObservationRecorder.adopt(
+            fileURL: item.audioURL,
+            observationId: obs.id,
+            sessionId: obs.sessionId,
+            durationSec: transfer.durationSec,
+            startedAt: transfer.startedAt
+        )
+        Self.markProcessed(transfer.recordingId)
+        try? FileManager.default.removeItem(at: item.directory)
+
+        // A failed send keeps the file; Observations offers it back with
+        // "Send it now".
+        try? await ObservationRecorder.shared.send(pending)
         NotificationCenter.default.post(name: Self.didStartUpload, object: nil)
     }
 
@@ -140,7 +200,14 @@ final class WatchRecordingReceiver: NSObject {
 }
 
 extension WatchRecordingReceiver: WCSessionDelegate {
-    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        Task { @MainActor in self.pushRole() }
+    }
+
+    /// The watch app may be installed after sign-in; tell it then too.
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor in self.pushRole() }
+    }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
