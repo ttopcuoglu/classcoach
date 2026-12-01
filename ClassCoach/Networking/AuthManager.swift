@@ -49,6 +49,7 @@ final class AuthManager: ObservableObject {
         )
         token = response.token
         currentUser = response.user
+        await refreshUser()
     }
 
     func signInWithApple(identityToken: String) async throws {
@@ -59,6 +60,7 @@ final class AuthManager: ObservableObject {
         )
         token = response.token
         currentUser = response.user
+        await refreshUser()
     }
 
     /// Apple Guideline 4.8: an app offering a third-party login (Google)
@@ -86,6 +88,7 @@ final class AuthManager: ObservableObject {
         )
         token = response.token
         currentUser = response.user
+        await refreshUser()
     }
 
     func logIn(email: String, password: String) async throws {
@@ -96,6 +99,7 @@ final class AuthManager: ObservableObject {
         )
         token = response.token
         currentUser = response.user
+        await refreshUser()
     }
 
     func signOut() {
@@ -108,6 +112,22 @@ final class AuthManager: ObservableObject {
     /// change immediately, without a redundant `/auth/me` round-trip.
     func setCurrentUser(_ user: User) {
         currentUser = user
+        // /api/profile doesn't send the supervisor counts either.
+        Task { await refreshUser() }
+    }
+
+    /// Re-reads the signed-in user from `/api/auth/me`, the only reply that
+    /// carries `supervisesCount`, `observationsReceived` and
+    /// `planReviewsReceived`. Sign-in and profile replies leave them out, so
+    /// without this a supervisor who just signed in got the teacher tabs.
+    /// Also run when the app comes back to the front, since a school admin
+    /// can assign or remove a supervisor at any time. A failure keeps the
+    /// user as they are.
+    func refreshUser() async {
+        guard token != nil else { return }
+        if let me: User = try? await APIClient.shared.request("/api/auth/me") {
+            currentUser = me
+        }
     }
 }
 

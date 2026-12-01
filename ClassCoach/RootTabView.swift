@@ -86,7 +86,10 @@ struct RootTabView: View {
         }
         .task { await update.check() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await update.check() } }
+            if phase == .active {
+                Task { await update.check() }
+                Task { await authManager.refreshUser() }
+            }
         }
     }
 }
