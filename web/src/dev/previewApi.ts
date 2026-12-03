@@ -1888,7 +1888,7 @@ function previewRealAttempt(body: Json): Json {
   }
 }
 
-function answer(path: string, method: string, body: Json): Json | Json[] | null {
+function answer(path: string, method: string, body: Json): Json | Json[] | null | typeof PREVIEW_JSON_NULL {
   // Practice's "Something real", end to end: the situation is stored, then
   // coached and classified on the first response.
   if (path === '/api/conversation-prep/generate-scenario' && method === 'POST') {
@@ -3182,4 +3182,4 @@ const previewWalkthroughs: PreviewWalkthrough[] = new URLSearchParams(window.loc
   : []
 
 /// A real JSON null from the server ("nothing yet"), told apart from "no preview answer".
-const PREVIEW_JSON_NULL = Symbol('json-null')
+const PREVIEW_JSON_NULL: unique symbol = Symbol('json-null')
