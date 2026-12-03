@@ -33,16 +33,22 @@ struct User: Codable, Identifiable {
     let recordingNoticeAt: String?
     /// How many teachers this person supervises; only /me sends it. Any
     /// supervisor gets the supervisor workspace.
-    let supervisesCount: Int?
+    var supervisesCount: Int?
     /// Observations and lesson plan reviews a supervisor sent this person.
-    let observationsReceived: Int?
-    let planReviewsReceived: Int?
+    var observationsReceived: Int?
+    var planReviewsReceived: Int?
     /// A supervisor who also teaches keeps the teacher tools (set by the
     /// school admin). Without it a supervisor sees only the workspace.
-    let alsoTeaches: Bool?
+    var alsoTeaches: Bool?
 
     var isSupervisor: Bool { (supervisesCount ?? 0) > 0 }
-    var isSupervisorOnly: Bool { isSupervisor && alsoTeaches != true }
+    /// Has the supervisor pages (Observations, Lesson Plan Eval, Self
+    /// Evaluations): a supervisor, or a school's principal (org_admin), who
+    /// gets them whether or not anyone is assigned (web, 2026-12-03).
+    var canSupervise: Bool { isSupervisor || (role == "org_admin" && organization != nil) }
+    /// No teacher tools: a supervisor or principal who doesn't teach (the
+    /// school admin turns on Also teaches in Supervisor Assignments).
+    var isSupervisorOnly: Bool { canSupervise && alsoTeaches != true }
     var hasFromSupervisor: Bool { (observationsReceived ?? 0) + (planReviewsReceived ?? 0) > 0 }
 
     struct Organization: Codable {

@@ -13,6 +13,11 @@ final class SharedSelfEvalsStore: ObservableObject {
     @Published var error: String?
     /// The checkmarks, changed here at once and saved behind.
     @Published var reviewed: [String: Bool] = [:]
+    /// A principal sees every teacher at the school, sharers first; a
+    /// supervisor only those who have shared with them (web, 2026-12-03).
+    /// The server sends a principal every teacher, but only what was shared
+    /// with them directly.
+    var allTeachers = false
 
     struct Sharer: Identifiable {
         var id: String { teacher.teacherId }
@@ -65,9 +70,12 @@ final class SharedSelfEvalsStore: ObservableObject {
                 let mine = shares.filter { $0.teacherId == t.teacherId }.sorted { Self.sharedTime($0) > Self.sharedTime($1) }
                 return Sharer(teacher: t, shares: mine, fresh: mine.filter { $0.isNew == true }.count)
             }
-            .filter { !$0.shares.isEmpty }
+            .filter { allTeachers || !$0.shares.isEmpty }
             .sorted { a, b in
-                a.fresh != b.fresh ? a.fresh > b.fresh : Self.sharedTime(a.shares[0]) > Self.sharedTime(b.shares[0])
+                if a.fresh != b.fresh { return a.fresh > b.fresh }
+                if let x = a.shares.first, let y = b.shares.first { return Self.sharedTime(x) > Self.sharedTime(y) }
+                if a.shares.isEmpty != b.shares.isEmpty { return !a.shares.isEmpty }
+                return a.teacher.teacherName.localizedCaseInsensitiveCompare(b.teacher.teacherName) == .orderedAscending
             }
     }
 }
@@ -104,11 +112,16 @@ private struct PrivacyFooterLine: View {
 /// No NavigationStack of its own.
 struct SharedSelfEvalsView: View {
     @StateObject private var store = SharedSelfEvalsStore()
+    @EnvironmentObject private var authManager: AuthManager
+
+    private var allTeachers: Bool { authManager.currentUser?.role == "org_admin" }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Teachers who have shared a Self Evaluation with you. Open one to see everything they have shared.")
+                Text(allTeachers
+                     ? "Every teacher at your school. Open one to see the Self Evaluations they have shared with you."
+                     : "Teachers who have shared a Self Evaluation with you. Open one to see everything they have shared.")
                     .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
                 if let error = store.error {
                     Text(error).font(.subheadline).foregroundStyle(AppTheme.terracotta600)
@@ -148,7 +161,10 @@ struct SharedSelfEvalsView: View {
         .clearsFloatingTabBar()
         .background(AppTheme.background)
         .navigationTitle("Self Evaluations")
-        .task { await store.load() }
+        .task {
+            store.allTeachers = allTeachers
+            await store.load()
+        }
         .refreshable { await store.load() }
         .onAppear { if store.data != nil { Task { await store.load() } } }
     }
@@ -157,8 +173,8 @@ struct SharedSelfEvalsView: View {
         let doneCount = s.shares.filter { store.isReviewed($0) }.count
         let meta = [
             SupervisionFormat.teacherMeta(subjects: s.teacher.subjects, gradeLevels: s.teacher.gradeLevels),
-            "\(s.shares.count) shared",
-            SupervisionFormat.short(s.shares.first?.sharedAt).map { "latest \($0)" },
+            s.shares.isEmpty ? "Nothing shared with you yet" : "\(s.shares.count) shared",
+            s.shares.isEmpty ? nil : SupervisionFormat.short(s.shares.first?.sharedAt).map { "latest \($0)" },
             doneCount > 0 ? "\(doneCount) reviewed" : nil,
         ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: 12) {
@@ -200,6 +216,13 @@ private struct TeacherSharesView: View {
                         Text("\(tm.isEmpty ? "" : "\(tm). ")\(n) Self \(n == 1 ? "Evaluation" : "Evaluations") shared with you, newest first.")
                             .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
                     }
+                    if picked.shares.isEmpty {
+                        Text("\(picked.teacher.teacherName) hasn\u{2019}t shared a Self Evaluation with you. You can still observe their lessons or review a lesson plan.")
+                            .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
+                            .padding(18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(AppTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+                    } else {
                     VStack(spacing: 0) {
                         ForEach(picked.shares) { s in
                             shareRow(s)
@@ -209,6 +232,7 @@ private struct TeacherSharesView: View {
                     .background(AppTheme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(AppTheme.hairline))
+                    }
                     PrivacyFooterLine()
                 } else {
                     Text("Nothing shared by this teacher right now.")

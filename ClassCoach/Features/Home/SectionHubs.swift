@@ -82,7 +82,7 @@ struct GrowHubView: View {
 
                     // A supervisor who also teaches reaches the workspace here;
                     // one who doesn't gets it as their tabs (RootTabView).
-                    if authManager.currentUser?.isSupervisor == true {
+                    if authManager.currentUser?.canSupervise == true {
                         NavigationLink { SupervisorHubView() } label: {
                             HubRow(index: 0, label: "Supervision", subtitle: "observations, plan eval, self evaluations", systemImage: "eye.fill")
                         }

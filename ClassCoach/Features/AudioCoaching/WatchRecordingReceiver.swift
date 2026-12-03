@@ -44,7 +44,7 @@ final class WatchRecordingReceiver: NSObject {
 
     func updateRole(for user: User?) {
         let next: WatchRole
-        if let user, user.isSupervisor {
+        if let user, user.canSupervise {
             next = user.isSupervisorOnly ? .supervisor : .both
         } else {
             next = .teacher
