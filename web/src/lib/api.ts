@@ -3688,6 +3688,8 @@ export type Walkthrough = WalkthroughSummary & {
   letter: WalkthroughLetter | null
   supervisorName: string
   greetingName: string
+  /// Written from an observation's Walkthrough tab.
+  observationId?: string | null
 }
 export type WalkthroughLetterEdit = Partial<Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>>
 
@@ -3723,4 +3725,12 @@ export function getReceivedWalkthroughs(): Promise<(WalkthroughSummary & { super
 }
 export function getReceivedWalkthrough(id: string): Promise<Walkthrough> {
   return request(`/api/walkthroughs/received/${id}`)
+}
+/** An observation's Walkthrough tab: its letter, or null before one is written. */
+export function getObservationWalkthrough(observationId: string): Promise<Walkthrough | null> {
+  return request(`/api/walkthroughs/from-observation/${observationId}`)
+}
+/** Write (or write again) the letter from the observation as it is now. */
+export function writeObservationWalkthrough(observationId: string): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/from-observation/${observationId}`, { method: 'POST' })
 }

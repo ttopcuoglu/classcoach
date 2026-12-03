@@ -2272,6 +2272,41 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       const w = previewWalkthroughs.find((x) => x.id === got[1] && x.sentAt)
       return w ? asTeacher(w) : null
     }
+    const fromObs = route.match(/^\/api\/walkthroughs\/from-observation\/([\w-]+)$/)
+    if (fromObs) {
+      let w = previewWalkthroughs.find((x) => x.observationId === fromObs[1])
+      if (method === 'POST') {
+        if (!w) {
+          w = {
+            id: `preview-walk-${previewWalkthroughs.length + 1}`,
+            observationId: fromObs[1],
+            teacherId: 'u4',
+            teacherName: 'Maya Chen',
+            greetingName: 'Maya',
+            supervisorName: 'Preview Dept Head',
+            lessonTitle: 'Why salt water conducts',
+            gradeLevel: '8',
+            visitedAt: new Date().toISOString(),
+            notes: 'Notes taken while observing:\n- Pairs testing solutions\n\nAnswers:\n- Classroom climate: Warm and respectful',
+            status: 'generating',
+            failureReason: null,
+            letter: null,
+            sentAt: null,
+            createdAt: new Date().toISOString(),
+            since: Date.now(),
+          }
+          previewWalkthroughs.unshift(w)
+        } else {
+          w.status = 'generating'
+          w.since = Date.now()
+        }
+      }
+      if (w && w.status === 'generating' && Date.now() - w.since > 2000) {
+        w.status = 'draft'
+        w.letter = previewWalkthroughLetter()
+      }
+      return w ?? PREVIEW_JSON_NULL
+    }
     if (route === '/api/walkthroughs' && method === 'GET') return previewWalkthroughs
     if (route === '/api/walkthroughs' && method === 'POST') {
       const name = String(body.teacherName ?? 'Maya Chen')
@@ -3082,6 +3117,7 @@ export function installPreviewApi() {
     // A deliberate pause, so the progress rings and disabled states are
     // visible rather than flashing past.
     await new Promise((resolve) => setTimeout(resolve, 350))
+    if (result === PREVIEW_JSON_NULL) return new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } })
     if (result == null) return new Response(JSON.stringify({ error: `No preview answer for ${method} ${path}` }), { status: 501 })
     return new Response(JSON.stringify(result), { status: 200, headers: { 'content-type': 'application/json' } })
   }
@@ -3090,6 +3126,7 @@ export function installPreviewApi() {
 
 type PreviewWalkthrough = {
   id: string
+  observationId?: string
   teacherId: string | null
   teacherName: string
   greetingName: string
@@ -3143,3 +3180,6 @@ const previewWalkthroughs: PreviewWalkthrough[] = new URLSearchParams(window.loc
       },
     ]
   : []
+
+/// A real JSON null from the server ("nothing yet"), told apart from "no preview answer".
+const PREVIEW_JSON_NULL = Symbol('json-null')

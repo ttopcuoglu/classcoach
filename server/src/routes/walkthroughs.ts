@@ -12,10 +12,12 @@ import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
 import { prisma } from '../lib/prisma.ts'
 import { maskStudentNames } from '../lib/studentNames.ts'
 import { checkAndLogUsage } from '../lib/usageLimit.ts'
+import { OBSERVATION_QUESTIONS, readAnswers, readNotes, type ObservationReport } from '../lib/observationReport.ts'
 import {
   applyLetterEdits,
   buildWalkthroughPrompt,
   firstName,
+  observationAsNotes,
   parseWalkthroughLetter,
   WALKTHROUGH_NOTES_MAX,
   WALKTHROUGH_NOTES_MIN,
@@ -125,6 +127,74 @@ walkthroughsRouter.post('/', async (req, res) => {
   })
   res.status(201).json(out((await mine(created.id, me.id))!))
   void writeLetter(created.id)
+})
+
+// ---- an observation's Walkthrough tab ----
+
+/// The observer's own observation, as the notes its letter is written from.
+async function observationFor(observationId: string, observerId: string) {
+  const o = await prisma.observation.findFirst({ where: { id: observationId, observerId } })
+  if (!o) return null
+  const answers = readAnswers(o.answers)
+  const report = o.report as ObservationReport | null
+  const notes = observationAsNotes({
+    notes: readNotes(o.notes),
+    answers: OBSERVATION_QUESTIONS.flatMap((q) => {
+      const opt = q.options.find((x) => x.key === answers[q.id])
+      return opt && !opt.noEvidence ? [{ question: q.title, answer: opt.label }] : []
+    }),
+    closingNote: o.closingNote,
+    about: report?.about || null,
+    components: (report?.components ?? []).map((c) => ({ name: c.name, reason: c.reason, nextStep: c.nextStep })),
+  })
+  return { o, notes }
+}
+
+walkthroughsRouter.get('/from-observation/:observationId', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await prisma.walkthrough.findFirst({
+    where: { observationId: String(req.params.observationId), supervisorId: me.id },
+    include: { supervisor: { select: { name: true, email: true } } },
+  })
+  res.json(w ? out(w) : null)
+})
+
+// Write (or write again) the letter from the observation as it is now. The
+// teacher, lesson and date come from the observation; a sent letter is final.
+walkthroughsRouter.post('/from-observation/:observationId', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const found = await observationFor(String(req.params.observationId), me.id)
+  if (!found) {
+    res.status(404).json({ error: 'Observation not found.' })
+    return
+  }
+  const { o, notes } = found
+  if (notes.length < WALKTHROUGH_NOTES_MIN) {
+    res.status(400).json({ error: 'Add notes or answer the questions first: the letter is written from them.' })
+    return
+  }
+  const existing = await prisma.walkthrough.findUnique({ where: { observationId: o.id } })
+  if (existing && (existing.supervisorId !== me.id || existing.sentAt)) {
+    res.status(400).json({ error: 'This walkthrough was already sent.' })
+    return
+  }
+  const data = {
+    teacherId: o.teacherId,
+    teacherName: o.teacherName,
+    lessonTitle: o.lessonTitle ?? o.subject,
+    gradeLevel: o.gradeLevel,
+    visitedAt: o.observedAt,
+    notes: maskStudentNames([notes]).texts[0],
+    status: 'generating',
+    failureReason: null,
+  }
+  const w = existing
+    ? await prisma.walkthrough.update({ where: { id: existing.id }, data })
+    : await prisma.walkthrough.create({ data: { ...data, supervisorId: me.id, organizationId: me.organizationId, observationId: o.id } })
+  res.status(existing ? 202 : 201).json(out((await mine(w.id, me.id))!))
+  void writeLetter(w.id)
 })
 
 walkthroughsRouter.get('/:id', async (req, res) => {
@@ -259,6 +329,7 @@ export async function writeLetter(id: string): Promise<void> {
       lessonTitle: w.lessonTitle,
       grade: w.gradeLevel,
       notes: w.notes,
+      fromObservation: !!w.observationId,
       sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}`,
     })
     const resp = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 1500, system, messages: [{ role: 'user', content: 'Write the letter now.' }] })

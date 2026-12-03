@@ -332,3 +332,46 @@ test('walkthroughs: supervisors and principals, their school only, the teacher r
   assert.equal((await call(`/api/walkthroughs/${id}`, supervisor, { method: 'DELETE' })).status, 200)
   assert.equal((await call(`/api/walkthroughs/received/${id}`, teacher)).status, 404)
 })
+
+test('an observation’s Walkthrough tab: only its own observer, written from it, final once sent', async () => {
+  const { supervisor, teacher, principal } = ctx!.ids
+  const o = await ctx!.prisma.observation.create({
+    data: {
+      observerId: supervisor,
+      teacherId: teacher,
+      teacherName: 'Ms. Rivera',
+      lessonTitle: 'Conductivity',
+      status: 'draft',
+      notes: [{ id: 'abcd1234', atSec: 30, text: 'Pairs testing solutions, everyone on task.', code: null }],
+      answers: { climate: 'warm', physical: 'not_observed' },
+      report: { version: 1, generatedAt: 'x', frameworkName: 'D', about: 'A lab.', planVsLesson: null, planning: null, components: [], comments: null, recordingMissing: true },
+    },
+  })
+  assert.equal((await call(`/api/walkthroughs/from-observation/${o.id}`, supervisor)).body, null, 'none yet')
+  assert.equal((await call(`/api/walkthroughs/from-observation/${o.id}`, principal, post({}))).status, 404, 'not another observer’s')
+  const made = await call(`/api/walkthroughs/from-observation/${o.id}`, supervisor, post({}))
+  assert.equal(made.status, 201)
+  assert.equal(made.body.observationId, o.id)
+  assert.equal(made.body.teacherId, teacher)
+  assert.match(made.body.notes, /Pairs testing solutions/)
+  assert.match(made.body.notes, /Classroom climate: Warm and respectful/)
+  assert.doesNotMatch(made.body.notes, /Not observed/, 'not-observed answers left out')
+  for (let i = 0; i < 100; i++) {
+    const row = await ctx!.prisma.walkthrough.findUnique({ where: { id: made.body.id }, select: { status: true } })
+    if (row?.status !== 'generating') break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  const again = await call(`/api/walkthroughs/from-observation/${o.id}`, supervisor, post({}))
+  assert.equal(again.status, 202, 'written again, the same walkthrough')
+  assert.equal(again.body.id, made.body.id)
+  for (let i = 0; i < 100; i++) {
+    const row = await ctx!.prisma.walkthrough.findUnique({ where: { id: made.body.id }, select: { status: true } })
+    if (row?.status !== 'generating') break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  await ctx!.prisma.walkthrough.update({ where: { id: made.body.id }, data: { status: 'sent', sentAt: new Date() } })
+  assert.equal((await call(`/api/walkthroughs/from-observation/${o.id}`, supervisor, post({}))).status, 400, 'sent is final')
+  await ctx!.prisma.observation.delete({ where: { id: o.id } })
+  const kept = await ctx!.prisma.walkthrough.findUnique({ where: { id: made.body.id } })
+  assert.ok(kept && kept.observationId === null, 'a sent letter outlives its observation')
+})

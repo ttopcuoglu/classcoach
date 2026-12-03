@@ -6,11 +6,13 @@ import {
   createWalkthrough,
   deleteWalkthrough,
   getWalkthrough,
+  getObservationWalkthrough,
   getWalkthroughs,
   regenerateWalkthrough,
   saveWalkthroughLetter,
   sendWalkthrough,
   updateWalkthrough,
+  writeObservationWalkthrough,
   type Walkthrough,
   type WalkthroughLetter,
   type WalkthroughLetterEdit,
@@ -310,12 +312,15 @@ function WalkthroughFlow({ id }: { id: string }) {
 /// The supervisor's own notes: read-only once sent, editable (then rewrite)
 /// on a draft.
 function NotesBox({ walkthrough, onRewrite }: { walkthrough: Walkthrough; onRewrite?: (notes: string) => Promise<void> }) {
+  const fromObservation = !!walkthrough.observationId
   const [editing, setEditing] = useState(false)
   const [notes, setNotes] = useState(walkthrough.notes ?? '')
   const [busy, setBusy] = useState(false)
   return (
     <details className="rounded-2xl border border-hairline bg-white p-5" open={editing || undefined}>
-      <summary className="cursor-pointer text-sm font-semibold text-forest">Your notes from the visit (only you see these)</summary>
+      <summary className="cursor-pointer text-sm font-semibold text-forest">
+        {fromObservation ? 'What the letter was written from: your observation (only you see this)' : 'Your notes from the visit (only you see these)'}
+      </summary>
       {editing ? (
         <div className="mt-3 flex flex-col gap-3">
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={7} maxLength={6000} className={input} />
@@ -352,7 +357,18 @@ function NotesBox({ walkthrough, onRewrite }: { walkthrough: Walkthrough; onRewr
   )
 }
 
-function DraftEditor({ walkthrough, onChanged, onDeleted }: { walkthrough: Walkthrough; onChanged: (w: Walkthrough) => void; onDeleted: () => void }) {
+function DraftEditor({
+  walkthrough,
+  onChanged,
+  onDeleted,
+  rewrite,
+}: {
+  walkthrough: Walkthrough
+  onChanged: (w: Walkthrough) => void
+  onDeleted: () => void
+  /// From an observation: write it again from the observation as it is now.
+  rewrite?: () => Promise<Walkthrough>
+}) {
   const [letter, setLetter] = useState<WalkthroughLetter>(walkthrough.letter!)
   const [teacher, setTeacher] = useState<TeacherPick>({ id: walkthrough.teacherId, name: walkthrough.teacherName })
   const [busy, setBusy] = useState(false)
@@ -431,7 +447,7 @@ function DraftEditor({ walkthrough, onChanged, onDeleted }: { walkthrough: Walkt
 
       <NotesBox
         walkthrough={walkthrough}
-        onRewrite={async (notes) => {
+        onRewrite={rewrite ? undefined : async (notes) => {
           if (!window.confirm('Save your notes and write the letter again? Your edits to the letter will be replaced.')) return
           await run(async () => {
             await updateWalkthrough(walkthrough.id, { notes })
@@ -459,7 +475,7 @@ function DraftEditor({ walkthrough, onChanged, onDeleted }: { walkthrough: Walkt
           disabled={busy}
           className={btnSecondary}
           onClick={() => {
-            if (window.confirm('Write the letter again from your notes? Your edits will be replaced.')) void run(() => regenerateWalkthrough(walkthrough.id))
+            if (window.confirm(`Write the letter again from your ${rewrite ? 'observation' : 'notes'}? Your edits will be replaced.`)) void run(rewrite ?? (() => regenerateWalkthrough(walkthrough.id)))
           }}
         >
           Write it again
@@ -553,4 +569,99 @@ function ListPart({
       </div>
     </div>
   )
+}
+
+// ---- an observation's Walkthrough tab ----
+
+/// The observation written up as a walkthrough letter: written on request
+/// from the observer's notes, answers and the draft report, then edited and
+/// sent like any walkthrough (it is listed under Walkthroughs too).
+export function ObservationWalkthrough({ observationId, canWrite }: { observationId: string; canWrite: boolean }) {
+  const [w, setW] = useState<Walkthrough | null | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const reload = useCallback(
+    () =>
+      getObservationWalkthrough(observationId)
+        .then(setW)
+        .catch((e: Error) => setError(e.message)),
+    [observationId],
+  )
+  useEffect(() => {
+    void reload()
+  }, [reload])
+  const writing = w?.status === 'generating'
+  useEffect(() => {
+    if (!writing) return
+    const t = window.setInterval(() => void reload(), 2500)
+    return () => window.clearInterval(t)
+  }, [writing, reload])
+  const write = () => writeObservationWalkthrough(observationId)
+
+  if (w === undefined) return <p className="text-sm text-ink-soft">{error ?? 'Loading...'}</p>
+  if (w === null) {
+    return (
+      <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-6">
+        <h2 className="font-heading text-lg font-bold text-forest">Walkthrough letter</h2>
+        <p className="text-sm text-ink-soft">
+          Turn this observation into a short letter to the teacher: a positive summary, mostly strengths, one thing to try, and a warm ending. Wivoza writes it from
+          your notes, your answers and the report; you edit it and send it.
+        </p>
+        {error && <p className="text-sm text-terracotta-600">{error}</p>}
+        <div>
+          <button
+            type="button"
+            disabled={busy || !canWrite}
+            className={btnPrimary}
+            onClick={async () => {
+              setBusy(true)
+              setError(null)
+              try {
+                setW(await write())
+              } catch (e) {
+                setError((e as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? 'Starting...' : 'Write the walkthrough letter'}
+          </button>
+        </div>
+        {!canWrite && <p className="text-xs text-ink-soft">Available once the observation report is ready.</p>}
+      </section>
+    )
+  }
+  if (writing) {
+    return (
+      <section className="rounded-2xl border border-hairline bg-white p-6">
+        <p className="font-heading text-lg font-bold text-forest">Writing the letter...</p>
+        <p className="mt-1 text-sm text-ink-soft">This usually takes a few seconds.</p>
+      </section>
+    )
+  }
+  if (w.status === 'failed') {
+    return (
+      <section className="rounded-2xl border border-terracotta/30 bg-white p-6">
+        <p className="font-heading text-lg font-bold text-forest">The letter couldn&rsquo;t be written</p>
+        <p className="mt-1 text-sm text-ink-soft">{w.failureReason ?? 'Something went wrong.'}</p>
+        <button type="button" className={`${btnPrimary} mt-4`} onClick={() => write().then(setW).catch((e: Error) => setError(e.message))}>
+          Try again
+        </button>
+      </section>
+    )
+  }
+  if (w.status === 'sent' || !w.letter) {
+    return (
+      <div className="flex flex-col gap-4">
+        {w.sentAt && (
+          <p className="rounded-xl bg-mint-tint/40 px-4 py-3 text-sm text-forest">
+            Sent to {w.teacherName} on {new Date(w.sentAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}.
+          </p>
+        )}
+        {w.letter && <WalkthroughLetterView walkthrough={w} letter={w.letter} />}
+      </div>
+    )
+  }
+  return <DraftEditor walkthrough={w} onChanged={setW} onDeleted={() => setW(null)} rewrite={write} />
 }

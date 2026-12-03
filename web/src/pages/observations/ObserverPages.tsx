@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ObservationReportView, observationHeading } from '../../components/ObservationReportView'
+import { ObservationWalkthrough } from '../walkthroughs/WalkthroughPages'
 import { ObservationLessonReport } from '../AudioCoaching'
 import { TeacherBox, type TeacherPick } from '../../components/SchoolTeacherBox'
 import { MicIcon } from '../../components/icons'
@@ -373,7 +374,10 @@ function ObservationFlow({ id }: { id: string }) {
   return (
     <Shell back wide>
       {header}
-      <WithLessonTabs sessionId={o.sessionStatus === 'analyzed' ? o.sessionId : null}>
+      <WithLessonTabs
+        sessionId={o.sessionStatus === 'analyzed' ? o.sessionId : null}
+        walkthrough={<ObservationWalkthrough observationId={o.id} canWrite={!!o.report && ['draft', 'sent'].includes(o.status)} />}
+      >
         <div className="flex flex-col gap-6">{content}</div>
       </WithLessonTabs>
     </Shell>
@@ -383,7 +387,8 @@ function ObservationFlow({ id }: { id: string }) {
 /// The observation report as the first tab, with the recording's Summary,
 /// Insights and Content Specialist beside it (the teacher's own report
 /// components). Without an analyzed lesson, the observation alone.
-function WithLessonTabs({ sessionId, children }: { sessionId: string | null; children: ReactNode }) {
+function WithLessonTabs({ sessionId, walkthrough, children }: { sessionId: string | null; walkthrough: ReactNode; children: ReactNode }) {
+  const [tab, setTab] = useState<'observation' | 'walkthrough'>('observation')
   const [lesson, setLesson] = useState<AudioSessionWithSegments | null>(null)
   useEffect(() => {
     if (!sessionId) return
@@ -391,8 +396,27 @@ function WithLessonTabs({ sessionId, children }: { sessionId: string | null; chi
       .then(setLesson)
       .catch(() => setLesson(null))
   }, [sessionId])
-  if (!sessionId || !lesson) return <>{children}</>
-  return <ObservationLessonReport session={lesson} onUpdate={setLesson} observationContent={children} />
+  if (!sessionId || !lesson) {
+    // No analyzed recording: the observation and its Walkthrough tab only.
+    return (
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap gap-2">
+          {(['observation', 'walkthrough'] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${tab === key ? 'bg-forest text-cream' : 'text-ink-soft hover:text-ink'}`}
+            >
+              {key === 'observation' ? 'Observation' : 'Walkthrough'}
+            </button>
+          ))}
+        </div>
+        {tab === 'observation' ? children : walkthrough}
+      </div>
+    )
+  }
+  return <ObservationLessonReport session={lesson} onUpdate={setLesson} observationContent={children} walkthroughContent={walkthrough} />
 }
 
 /// After Stop, once transcribed: which voice is the teacher's. The same

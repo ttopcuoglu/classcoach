@@ -1352,7 +1352,7 @@ function sessionTitle(session: { lessonContent?: AudioLessonContent | null; clas
   return session.classSubject || session.lessonContent?.subject || session.period || 'Untitled lesson'
 }
 
-type ReportTab = 'summary' | 'insights' | 'specialist' | 'rubric' | 'reflect' | 'growth' | 'observation'
+type ReportTab = 'summary' | 'insights' | 'specialist' | 'rubric' | 'reflect' | 'growth' | 'observation' | 'walkthrough'
 // Four sections, organised by how much a microphone can actually hear.
 // Everything the teacher says is captured well; everything that depends on
 // students answering out loud is not. Questioning and checking were two
@@ -1891,7 +1891,7 @@ function ReportPanel({
   talkVoice: TalkVoice | null
   /** Inside a supervisor's Observation: its own first tab, then Summary,
    *  Insights and Content Specialist only. */
-  observation?: { label: string; content: ReactNode }
+  observation?: { label: string; content: ReactNode; walkthrough?: ReactNode }
 }) {
   const [tab, setTab] = useState<ReportTab>(observation ? 'observation' : 'summary')
   // The whole report on paper: Summary, then each Insights section on its own
@@ -2441,6 +2441,7 @@ function ReportPanel({
             observation
               ? [
                   { key: 'observation', label: observation.label },
+                  ...(observation.walkthrough ? [{ key: 'walkthrough' as const, label: 'Walkthrough' }] : []),
                   { key: 'summary', label: 'Summary' },
                   { key: 'insights', label: 'Insights' },
                   { key: 'specialist', label: 'Content Specialist' },
@@ -2451,6 +2452,7 @@ function ReportPanel({
       </div>
 
       {tab === 'observation' && observation && !printing && observation.content}
+      {tab === 'walkthrough' && observation?.walkthrough && !printing && observation.walkthrough}
 
       <PrintAllContext.Provider value={printing}>
 
@@ -2686,7 +2688,7 @@ function ReportPanel({
       </PrintAllContext.Provider>
 
       {observation ? (
-        tab !== 'observation' && (
+        tab !== 'observation' && tab !== 'walkthrough' && (
           <div className="rounded-xl border border-dashed border-hairline p-4 text-xs text-ink-soft">
             Summary, Insights and Content Specialist come from the observer&rsquo;s recording, read the same way as a teacher&rsquo;s own
             lesson. A recording made from across the room can miss quiet students and pair talk. Audio is deleted once it&rsquo;s
@@ -2724,10 +2726,12 @@ export function ObservationLessonReport({
   session,
   onUpdate,
   observationContent,
+  walkthroughContent,
 }: {
   session: AudioSessionWithSegments
   onUpdate: (s: AudioSessionWithSegments) => void
   observationContent: ReactNode
+  walkthroughContent?: ReactNode
 }) {
   return (
     <ReportPanel
@@ -2738,7 +2742,7 @@ export function ObservationLessonReport({
       focusMetric={null}
       onFocusMetricChange={() => {}}
       talkVoice={null}
-      observation={{ label: 'Observation', content: observationContent }}
+      observation={{ label: 'Observation', content: observationContent, walkthrough: walkthroughContent }}
     />
   )
 }

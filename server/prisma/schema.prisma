@@ -1185,6 +1185,8 @@ model Observation {
   sentAt         DateTime?
   // The recording, analyzed as a lesson: Summary, Insights, Content Specialist.
   session        AudioSession?
+  // Its Walkthrough tab: the observation written up as a letter.
+  walkthrough    Walkthrough?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -1236,6 +1238,10 @@ model Walkthrough {
   lessonTitle    String?
   gradeLevel     String?
   visitedAt      DateTime  @default(now())
+  // Written from an observation (its Walkthrough tab), or null for a visit
+  // written up on its own. A deleted observation leaves a sent letter be.
+  observationId  String?      @unique
+  observation    Observation? @relation(fields: [observationId], references: [id], onDelete: SetNull)
   // What the supervisor saw, in their own words (student names masked).
   notes          String
   // generating → draft → sent; "failed" = could not be written.

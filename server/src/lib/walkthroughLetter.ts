@@ -25,19 +25,22 @@ export function buildWalkthroughPrompt(input: {
   lessonTitle: string | null
   grade: string | null
   notes: string
+  /// From an observation's Walkthrough tab: the notes are the observer's
+  /// notes, answers and the draft observation, not a few typed lines.
+  fromObservation?: boolean
   sharedRules: string
 }): string {
   const lesson = [input.grade ? `grade ${input.grade}` : null, input.lessonTitle ? `"${input.lessonTitle}"` : null].filter(Boolean).join(' ')
   return `You are helping a school leader, ${input.supervisorName}, write up a short walkthrough visit to ${input.teacherFirstName}'s classroom${lesson ? ` (${lesson})` : ''}. The write-up is a letter to the teacher, like a warm, professional email from their leader. ${input.supervisorName} reads and edits it before sending.
 
-What ${input.supervisorName} wrote down during the visit:
+${input.fromObservation ? `What ${input.supervisorName} recorded during a full classroom observation: their notes, their answers to a few questions, and the draft observation write-up (which may mention a recording of the lesson):` : `What ${input.supervisorName} wrote down during the visit:`}
 """
 ${input.notes}
 """
 
 How to write it:
 - Write to the teacher directly ("you", "your class"), in ${input.supervisorName}'s voice ("I"). Warm, specific and encouraging, never gushing.
-- Use only what the notes say. A walkthrough is a few minutes: never invent a moment, a number or a detail, and never guess at what happened before or after the visit.
+- Use only what the notes say. ${input.fromObservation ? 'Keep it as short as a walkthrough letter: pick the clearest strengths, not everything. Never' : 'A walkthrough is a few minutes: never'} invent a moment, a number or a detail, and never guess at what happened before or after the visit.
 - Strengths are most of the letter. Name exactly what was seen and why it matters for students.
 - One improvement, two only if the notes clearly point to two. Frame it as a next step to try, small and concrete, never as a failing. If the notes suggest nothing to improve, offer one small way to build on a strength.
 - Never name or describe an individual student.
@@ -95,4 +98,25 @@ export function firstName(name: string): string {
   const parts = name.trim().split(/\s+/)
   if (parts.length > 1 && /^(mr|mrs|ms|mx|miss|dr)\.?$/i.test(parts[0])) return `${parts[0]} ${parts[parts.length - 1]}`
   return parts[0] || name.trim()
+}
+
+/// An observation, as the notes a walkthrough letter is written from: the
+/// observer's notes, their answers in words, their closing note, and the
+/// draft's own read of each component (reasons and next steps, no levels).
+export function observationAsNotes(o: {
+  notes: { text: string }[]
+  answers: { question: string; answer: string }[]
+  closingNote: string | null
+  about: string | null
+  components: { name: string; reason: string; nextStep: string | null }[]
+}): string {
+  const parts: string[] = []
+  if (o.notes.length) parts.push(`Notes taken while observing:\n${o.notes.map((n) => `- ${n.text}`).join('\n')}`)
+  if (o.answers.length) parts.push(`Answers:\n${o.answers.map((a) => `- ${a.question}: ${a.answer}`).join('\n')}`)
+  if (o.closingNote) parts.push(`Observer's own comment: ${o.closingNote}`)
+  if (o.about) parts.push(`The lesson: ${o.about}`)
+  const reads = o.components.filter((c) => c.reason)
+  if (reads.length)
+    parts.push(`The draft observation, by component:\n${reads.map((c) => `- ${c.name}: ${c.reason}${c.nextStep ? ` Next step: ${c.nextStep}` : ''}`).join('\n')}`)
+  return parts.join('\n\n').slice(0, WALKTHROUGH_NOTES_MAX)
 }
