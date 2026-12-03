@@ -75,11 +75,19 @@ export function isSupervisor(user: UserProfile | null): boolean {
   return (user?.supervisesCount ?? 0) > 0
 }
 
-/// A supervisor who doesn't teach (the default; the school admin turns on
-/// "Also teaches" in Supervisor Assignments): only the supervisor workspace,
-/// none of the teacher tools (the user's call, 2026-11-24).
+/// Has the supervisor menu (Observations, Self Evaluations, Lesson Plans): a
+/// supervisor, or a school's principal (org_admin), who gets the same menu
+/// whether or not anyone is assigned to them (the user's call, 2026-12-03).
+export function canSupervise(user: UserProfile | null): boolean {
+  return isSupervisor(user) || user?.role === 'org_admin'
+}
+
+/// No My Coaching: a supervisor or a principal who doesn't teach (the
+/// default; the school admin turns on "Also teaches" in Supervisor
+/// Assignments). Only the School Workspace, none of the teacher tools (the
+/// user's calls, 2026-11-24 for supervisors, 2026-12-03 for principals).
 export function isSupervisorOnly(user: UserProfile | null): boolean {
-  return isSupervisor(user) && !user?.alsoTeaches
+  return canSupervise(user) && !user?.alsoTeaches
 }
 
 /// My Coaching | School Workspace. Only for someone who can open School Admin;
@@ -171,7 +179,7 @@ export function AdminNav({ user, onPick }: { user: UserProfile | null; onPick?: 
       </div>
     </div>
   )
-  const supervisor = isSupervisor(user)
+  const supervisor = canSupervise(user)
   const instructionGroup = supervisor && <SupervisorNav onPick={onPick} />
   // A leader or supervisor without an admin role (a department head, a
   // coach, an assistant principal) gets their own pages and none of the

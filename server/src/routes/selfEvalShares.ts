@@ -154,16 +154,28 @@ selfEvalSharesRouter.get('/', async (req, res) => {
   res.json(shares.map((s) => summaryOf(s, viewerId)))
 })
 
+/// The teachers on my supervisor pages: those I supervise, and for a
+/// school's principal (org_admin) every teacher at the school (the user's
+/// call, 2026-12-03). Only the list: what each has shared is still only what
+/// they shared with me (visibleShareWhere).
+async function myTeachers(viewerId: string) {
+  const me = await prisma.user.findUnique({ where: { id: viewerId }, select: { role: true, organizationId: true } })
+  const principal = me?.role === 'org_admin' && !!me.organizationId
+  return prisma.user.findMany({
+    where: principal
+      ? { OR: [{ supervisorId: viewerId }, { organizationId: me!.organizationId, role: 'teacher', suspendedAt: null, id: { not: viewerId } }] }
+      : { supervisorId: viewerId },
+    select: { id: true, name: true, email: true, subjects: true, gradeLevels: true },
+    orderBy: [{ name: 'asc' }, { email: 'asc' }],
+  })
+}
+
 // Everyone I supervise, including those who have shared nothing yet, each
 // with what they have shared.
 selfEvalSharesRouter.get('/teachers', async (req, res) => {
   const viewerId = req.user!.userId
   const [teachers, shares] = await Promise.all([
-    prisma.user.findMany({
-      where: { supervisorId: viewerId },
-      select: { id: true, name: true, email: true, subjects: true, gradeLevels: true },
-      orderBy: [{ name: 'asc' }, { email: 'asc' }],
-    }),
+    myTeachers(viewerId),
     visibleShares(viewerId),
   ])
   res.json(
@@ -226,11 +238,7 @@ selfEvalSharesRouter.get('/report', async (req, res) => {
 selfEvalSharesRouter.get('/workspace', async (req, res) => {
   const viewerId = req.user!.userId
   const [teachers, shares] = await Promise.all([
-    prisma.user.findMany({
-      where: { supervisorId: viewerId },
-      select: { id: true, name: true, email: true, subjects: true, gradeLevels: true },
-      orderBy: [{ name: 'asc' }, { email: 'asc' }],
-    }),
+    myTeachers(viewerId),
     visibleSharesWithLens(viewerId),
   ])
   res.json({

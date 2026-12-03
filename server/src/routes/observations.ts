@@ -56,10 +56,14 @@ async function discard(filePath: string | undefined) {
 const firstOf = (list: string | null | undefined) => (list ?? '').split(',').map((s) => s.trim()).filter(Boolean)[0] ?? null
 
 /// The signed-in person, if the school made them a supervisor.
+/// Someone who may observe and review: a supervisor (supervises at least one
+/// teacher), or a school's principal (org_admin) with a school, who has the
+/// same menu (the user's call, 2026-12-03).
 export async function observer(req: { user?: { userId: string } }, res: Response) {
   const me = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { id: true, organizationId: true, role: true } })
-  const supervises = me ? await prisma.user.count({ where: { supervisorId: me.id } }) : 0
-  if (!me || supervises === 0) {
+  const principal = me?.role === 'org_admin' && !!me.organizationId
+  const supervises = me && !principal ? await prisma.user.count({ where: { supervisorId: me.id } }) : 0
+  if (!me || (!principal && supervises === 0)) {
     res.status(403).json({ error: 'Observations are for supervisors.' })
     return null
   }

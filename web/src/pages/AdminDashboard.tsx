@@ -3216,14 +3216,16 @@ function SupervisorAssignmentsPanel({
           their own classes (2026-11-24). */}
       {members && (() => {
         const supervisorIds = new Set(teachers.map((t) => t.supervisorId).filter(Boolean) as string[])
-        const supervisors = (members ?? []).filter((m) => supervisorIds.has(m.id)).sort((a, b) => (a.name ?? a.email).localeCompare(b.name ?? b.email))
+        // Principals too: they have the same menu, and lose My Coaching unless
+        // they also teach (2026-12-03).
+        const supervisors = (members ?? []).filter((m) => (supervisorIds.has(m.id) || m.role === 'org_admin') && !m.suspendedAt).sort((a, b) => (a.name ?? a.email).localeCompare(b.name ?? b.email))
         if (supervisors.length === 0) return null
         return (
           <section className="rounded-2xl border border-hairline bg-white p-5">
-            <h2 className="font-heading text-lg font-bold text-forest">Supervisors</h2>
+            <h2 className="font-heading text-lg font-bold text-forest">Supervisors and principals</h2>
             <p className="mt-1 text-sm text-ink-soft">
-              A supervisor sees only the supervisor workspace: observations, reviews and their teachers. Turn on &ldquo;Also teaches&rdquo; for anyone who
-              also has classes of their own, so they keep My Coaching too.
+              Supervisors and principals see only the School Workspace: observations, reviews and their teachers. Turn on &ldquo;Also teaches&rdquo;
+              for anyone who also has classes of their own, so they keep My Coaching too.
             </p>
             <ul className="mt-3 flex flex-col divide-y divide-hairline/70">
               {supervisors.map((s) => (
@@ -3234,7 +3236,8 @@ function SupervisorAssignmentsPanel({
                       {' · '}
                       {(() => {
                         const n = teachers.filter((t) => t.supervisorId === s.id).length
-                        return `${n} ${n === 1 ? 'teacher' : 'teachers'}`
+                        const count = `${n} ${n === 1 ? 'teacher' : 'teachers'}`
+                        return s.role === 'org_admin' ? (n > 0 ? `Principal · ${count}` : 'Principal') : count
                       })()}
                     </span>
                   </span>

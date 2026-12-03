@@ -117,7 +117,7 @@ function domainsLabel(s: WorkspaceShare): string {
   return s.hasPlanning ? 'Domains I–III' : 'Domains II–III'
 }
 
-export function EvaluationsHome() {
+export function EvaluationsHome({ allTeachers = false }: { allTeachers?: boolean }) {
   const [params, setParams] = useSearchParams()
   // Overview, My Teachers and Reports are switched off for now (the user's
   // call, 2026-11-24): the page opens on Self Evaluations, with no tab bar.
@@ -210,7 +210,7 @@ export function EvaluationsHome() {
   let body: ReactNode = null
   if (data && view === 'overview') body = <OverviewView data={data} inPeriod={inPeriod} period={period} list={params.get('list') === 'all' ? 'all' : 'awaiting'} setParam={setParam} />
   if (data && view === 'teachers' && !teacherId) body = <TeachersView data={data} inPeriod={inPeriod} period={period} setParam={setParam} />
-  if (data && view === 'selfevals') body = <SelfEvaluationsView data={data} teacherId={teacherId} setParam={setParam} />
+  if (data && view === 'selfevals') body = <SelfEvaluationsView data={data} teacherId={teacherId} setParam={setParam} allTeachers={allTeachers} />
   if (data && view === 'teachers' && teacherId) body = <TeacherHistory data={data} teacherId={teacherId} inPeriod={inPeriod} range={range} period={period} setParam={setParam} />
   if (data && view === 'reports' && !report) body = <ReportsHub period={period} setParam={setParam} />
   if (data && view === 'reports' && report) {
@@ -903,7 +903,7 @@ function NewBadge() {
   return <span className="rounded-full bg-gold px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-forest">New</span>
 }
 
-function SelfEvaluationsView({ data, teacherId, setParam }: { data: SupervisorWorkspace; teacherId: string | null; setParam: SetParam }) {
+function SelfEvaluationsView({ data, teacherId, setParam, allTeachers = false }: { data: SupervisorWorkspace; teacherId: string | null; setParam: SetParam; allTeachers?: boolean }) {
   // The checkmarks, changed here at once and saved behind.
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({})
   const isReviewed = (s: WorkspaceShare) => reviewed[s.sessionId] ?? !!s.reviewed
@@ -912,8 +912,18 @@ function SelfEvaluationsView({ data, teacherId, setParam }: { data: SupervisorWo
       const shares = data.shares.filter((s) => s.teacherId === t.teacherId).sort(byShared)
       return { t, shares, fresh: shares.filter((s) => s.isNew).length }
     })
-    .filter((x) => x.shares.length > 0)
-    .sort((a, b) => (a.fresh !== b.fresh ? b.fresh - a.fresh : byShared(a.shares[0], b.shares[0])))
+    // A principal sees every teacher at the school, sharers first; a
+    // supervisor only those who have shared with them (2026-12-03).
+    .filter((x) => allTeachers || x.shares.length > 0)
+    .sort((a, b) =>
+      a.fresh !== b.fresh
+        ? b.fresh - a.fresh
+        : a.shares.length && b.shares.length
+          ? byShared(a.shares[0], b.shares[0])
+          : a.shares.length !== b.shares.length
+            ? (b.shares.length ? 1 : 0) - (a.shares.length ? 1 : 0)
+            : a.t.teacherName.localeCompare(b.t.teacherName),
+    )
 
   const picked = teacherId ? sharers.find((x) => x.t.teacherId === teacherId) : null
   if (picked) {
@@ -931,6 +941,9 @@ function SelfEvaluationsView({ data, teacherId, setParam }: { data: SupervisorWo
           title={picked.t.teacherName}
           blurb={`${teacherMeta(picked.t) ? `${teacherMeta(picked.t)}. ` : ''}${picked.shares.length} Self ${picked.shares.length === 1 ? 'Evaluation' : 'Evaluations'} shared with you, newest first.`}
         />
+        {picked.shares.length === 0 && (
+          <Empty>{picked.t.teacherName} hasn&rsquo;t shared a Self Evaluation with you. You can still observe their lessons or review a lesson plan.</Empty>
+        )}
         <section className="overflow-hidden rounded-2xl border border-hairline bg-white">
           {picked.shares.map((s) => {
             const done = isReviewed(s)
@@ -974,7 +987,15 @@ function SelfEvaluationsView({ data, teacherId, setParam }: { data: SupervisorWo
 
   return (
     <>
-      <PageHeader crumb="Self Evaluations" title="Self Evaluations" blurb="Teachers who have shared a Self Evaluation with you. Open one to see everything they have shared." />
+      <PageHeader
+        crumb="Self Evaluations"
+        title="Self Evaluations"
+        blurb={
+          allTeachers
+            ? 'Every teacher at your school. Open one to see the Self Evaluations they have shared with you.'
+            : 'Teachers who have shared a Self Evaluation with you. Open one to see everything they have shared.'
+        }
+      />
       {sharers.length === 0 ? (
         <Empty>No teacher has shared a Self Evaluation with you yet. When one does, they appear here.</Empty>
       ) : (
@@ -992,7 +1013,14 @@ function SelfEvaluationsView({ data, teacherId, setParam }: { data: SupervisorWo
                 <div className="min-w-0 flex-1">
                   <p className={`text-ink ${fresh > 0 ? 'font-bold' : 'font-semibold'}`}>{t.teacherName}</p>
                   <p className="text-sm text-ink-soft">
-                    {[teacherMeta(t), `${shares.length} shared`, `latest ${formatDate(shares[0].sharedAt)}`, doneCount > 0 ? `${doneCount} reviewed` : null].filter(Boolean).join(' · ')}
+                    {[
+                      teacherMeta(t),
+                      shares.length ? `${shares.length} shared` : 'Nothing shared with you yet',
+                      shares.length ? `latest ${formatDate(shares[0].sharedAt)}` : null,
+                      doneCount > 0 ? `${doneCount} reviewed` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </p>
                 </div>
                 {fresh > 0 && <span className="rounded-full bg-gold px-2.5 py-1 text-xs font-bold text-forest">{fresh} new</span>}

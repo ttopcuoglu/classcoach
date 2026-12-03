@@ -23,7 +23,7 @@ process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:9'
 const SERVER_SRC = join(import.meta.dirname, '..')
 const TRANSCRIPT_MARKER = 'OBSERVATION-TRANSCRIPT-NEVER-SENT'
 
-type Ids = { supervisor: string; teacher: string; colleague: string; outsider: string }
+type Ids = { supervisor: string; teacher: string; colleague: string; outsider: string; principal: string }
 let ctx: { base: string; stop: () => Promise<void>; ids: Ids; prisma: typeof import('../lib/prisma.ts')['prisma'] } | null = null
 
 before(async () => {
@@ -52,6 +52,8 @@ before(async () => {
   const teacher = await prisma.user.create({ data: { email: 'rivera@test.example', name: 'Ms. Rivera', organizationId: org.id, supervisorId: supervisor.id, subjects: 'Science', gradeLevels: '8th' } })
   const colleague = await prisma.user.create({ data: { email: 'chen@test.example', name: 'Mr. Chen', organizationId: org.id } })
   const outsider = await prisma.user.create({ data: { email: 'rivers@elm.example', name: 'Ms. Rivers', organizationId: otherOrg.id } })
+  // A principal who supervises nobody: has the supervisor menu all the same.
+  const principal = await prisma.user.create({ data: { email: 'head@test.example', name: 'Dana Okafor', role: 'org_admin', organizationId: org.id } })
 
   const app = express()
   app.use(express.json())
@@ -69,7 +71,7 @@ before(async () => {
   ctx = {
     base: `http://127.0.0.1:${httpPort}`,
     prisma,
-    ids: { supervisor: supervisor.id, teacher: teacher.id, colleague: colleague.id, outsider: outsider.id },
+    ids: { supervisor: supervisor.id, teacher: teacher.id, colleague: colleague.id, outsider: outsider.id, principal: principal.id },
     stop: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await prisma.$disconnect()
@@ -273,4 +275,14 @@ test('two devices: recording on one, notes from either, kept when the questions 
   // The draft check it starts in the background (still recording: it waits)
   // finishes before the database closes.
   await new Promise((r) => setTimeout(r, 300))
+})
+
+test('a principal has the supervisor menu without supervising anyone', async () => {
+  const { principal, teacher, colleague } = ctx!.ids
+  assert.equal((await call('/api/observations', principal)).status, 200)
+  assert.equal((await call('/api/plan-reviews', principal)).status, 200)
+  const found = (await call('/api/observations/teachers?q=ri', principal)).body as { id: string }[]
+  assert.ok(found.some((t) => t.id === teacher), 'teachers at their school')
+  assert.ok(!found.some((t) => t.id === ctx!.ids.outsider), 'never another school')
+  assert.equal((await call('/api/observations', colleague)).status, 403, 'a teacher still cannot')
 })

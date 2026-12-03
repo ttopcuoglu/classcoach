@@ -192,7 +192,12 @@ test('the whole share lifecycle, and who can read what', async (t) => {
   const myTeachers = JSON.parse((await call('/api/self-eval-shares/teachers', supervisor)).text) as { teacherId: string; shares: unknown[] }[]
   assert.deepEqual(myTeachers.map((t) => t.teacherId), [ids.teacher])
   assert.equal(myTeachers[0].shares.length, 1)
-  assert.equal(JSON.parse((await call('/api/self-eval-shares/teachers', principal)).text).length, 0)
+  // A principal sees every teacher at the school listed (2026-12-03), but
+  // none of what was shared with someone else.
+  const principalTeachers = JSON.parse((await call('/api/self-eval-shares/teachers', principal)).text) as { teacherId: string; shares: unknown[] }[]
+  assert.ok(principalTeachers.some((t) => t.teacherId === ids.teacher), 'every teacher at the school')
+  assert.ok(principalTeachers.every((t) => t.shares.length === 0), 'but not shares made to someone else')
+  assert.ok(!principalTeachers.some((t) => t.teacherId === ids.outsider), 'never another school')
   const report = JSON.parse((await call(`/api/self-eval-shares/report?teacherId=${ids.teacher}`, supervisor)).text)
   assert.equal(report.activity.shared, 1)
   assert.equal(report.components[0].levels['2'], 1, 'the shared lesson only; the unshared one is not counted')
@@ -210,7 +215,8 @@ test('the whole share lifecycle, and who can read what', async (t) => {
   assert.ok(!JSON.stringify(workspace).includes(TRANSCRIPT_MARKER), 'never the transcript')
   const principalWorkspace = JSON.parse((await call('/api/self-eval-shares/workspace', principal)).text)
   assert.equal(principalWorkspace.shares.length, 0)
-  assert.equal(principalWorkspace.teachers.length, 0)
+  assert.ok(principalWorkspace.teachers.some((t: { teacherId: string }) => t.teacherId === ids.teacher))
+  assert.ok(!JSON.stringify(principalWorkspace).includes('My pairs talked off mic.'), 'nothing from the share itself')
   const principalReport = JSON.parse((await call(`/api/self-eval-shares/report?teacherId=${ids.teacher}`, principal)).text)
   assert.equal(principalReport.activity.shared, 0)
   assert.equal(principalReport.components.length, 0)

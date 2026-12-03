@@ -27,7 +27,7 @@ function Header({ school, title, blurb }: { school: string | null; title: string
 export default function Evaluations({ user }: { user: UserProfile | null }) {
   const { sessionId } = useParams()
   const school = user?.organization?.name ?? null
-  return sessionId ? <EvaluationDetail sessionId={sessionId} school={school} /> : <EvaluationsHome />
+  return sessionId ? <EvaluationDetail sessionId={sessionId} school={school} /> : <EvaluationsHome allTeachers={user?.role === 'org_admin'} />
 }
 
 function EvaluationDetail({ sessionId, school }: { sessionId: string; school: string | null }) {

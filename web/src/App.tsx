@@ -2,7 +2,7 @@ import { GoogleOAuthProvider } from '@react-oauth/google'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import Layout from './components/Layout'
-import { isLeader, isSupervisor, isSupervisorOnly } from './components/AdminSidebar'
+import { canSupervise, isLeader, isSupervisor, isSupervisorOnly } from './components/AdminSidebar'
 import Landing from './pages/Landing'
 import { getMe, type UserProfile } from './lib/api'
 import { applyPageMeta } from './lib/pageMeta'
@@ -164,7 +164,9 @@ export default function App() {
 
   // The teacher tools, which a supervisor who doesn't teach never sees: they
   // land on the supervisor Overview instead (2026-11-24).
-  const teacherOnly = (page: React.ReactElement) => (isSupervisorOnly(user) ? <Navigate to="/admin/evaluations" replace /> : page)
+  // A principal lands on their Dashboard; a supervisor on Self Evaluations.
+  const teacherOnly = (page: React.ReactElement) =>
+    isSupervisorOnly(user) ? <Navigate to={user?.role === 'org_admin' ? '/admin' : '/admin/evaluations'} replace /> : page
 
   return (
     <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
@@ -310,29 +312,29 @@ export default function App() {
                   not. The server reads only what was shared with them. */}
               <Route
                 path="admin/evaluations"
-                element={isSupervisor(user) ? <Evaluations user={user} /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+                element={canSupervise(user) ? <Evaluations user={user} /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               <Route
                 path="admin/evaluations/:sessionId"
-                element={isSupervisor(user) ? <Evaluations user={user} /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+                element={canSupervise(user) ? <Evaluations user={user} /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               {/* Lesson Plan Eval: only for supervisors (routes/planReviews.ts). */}
               <Route
                 path="admin/lesson-plan-reviews"
-                element={isSupervisor(user) ? <PlanReviewPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+                element={canSupervise(user) ? <PlanReviewPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               <Route
                 path="admin/lesson-plan-reviews/:id"
-                element={isSupervisor(user) ? <PlanReviewPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+                element={canSupervise(user) ? <PlanReviewPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               {/* Observations: also only for supervisors (routes/observations.ts). */}
               <Route
                 path="admin/observations"
-                element={isSupervisor(user) ? <ObserverPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+                element={canSupervise(user) ? <ObserverPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               <Route
                 path="admin/observations/:id"
-                element={isSupervisor(user) ? <ObserverPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+                element={canSupervise(user) ? <ObserverPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               <Route
                 path="admin/*"
