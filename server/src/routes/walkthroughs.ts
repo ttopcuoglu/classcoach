@@ -16,11 +16,13 @@ import { OBSERVATION_QUESTIONS, readAnswers, readNotes, type ObservationReport }
 import {
   applyLetterEdits,
   buildWalkthroughPrompt,
+  buildWalkthroughRevisePrompt,
   firstName,
   observationAsNotes,
   parseWalkthroughLetter,
   WALKTHROUGH_NOTES_MAX,
   WALKTHROUGH_NOTES_MIN,
+  WALKTHROUGH_REQUEST_MAX,
   type WalkthroughLetter,
 } from '../lib/walkthroughLetter.ts'
 import { observer, schoolTeacher } from './observations.ts'
@@ -264,6 +266,63 @@ walkthroughsRouter.put('/:id/letter', async (req, res) => {
   }
   await prisma.walkthrough.update({ where: { id: w.id }, data: { letter: applyLetterEdits(letter, req.body ?? {}) } })
   res.json(out((await mine(w.id, me.id))!))
+})
+
+// "Ask Wivoza": the supervisor asks for a change in their own words and gets
+// the same letter back, changed only as asked. The page sends the letter as
+// it is on screen (edits not yet saved count). Waits for the answer: a letter
+// is short, and the page shows the change at once.
+walkthroughsRouter.post('/:id/revise', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  const stored = w?.letter as WalkthroughLetter | null
+  if (!w || !stored || w.status !== 'draft') {
+    res.status(w ? 400 : 404).json({ error: w ? 'Only a draft can be changed.' : 'Walkthrough not found.' })
+    return
+  }
+  const ask = text(req.body?.request, WALKTHROUGH_REQUEST_MAX)
+  if (!ask) {
+    res.status(400).json({ error: 'Say what you’d like changed.' })
+    return
+  }
+  const denied = await checkAndLogUsage(me.id, 'walkthrough')
+  if (denied) {
+    res.status(429).json({ error: denied })
+    return
+  }
+  const current = req.body?.letter && typeof req.body.letter === 'object' ? applyLetterEdits(stored, req.body.letter) : stored
+  try {
+    const system = buildWalkthroughRevisePrompt({
+      teacherFirstName: firstName(w.teacherName),
+      supervisorName: nameOf(w.supervisor),
+      notes: w.notes,
+      fromObservation: !!w.observationId,
+      letter: current,
+      sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}`,
+    })
+    const resp = await anthropic.messages.create({
+      model: CLAUDE_MODEL,
+      max_tokens: 2000,
+      system,
+      messages: [{ role: 'user', content: maskStudentNames([ask]).texts[0] }],
+    })
+    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), { strengths: 6, improvements: 2 })
+    if (!letter) {
+      res.status(502).json({ error: 'Wivoza couldn’t make that change. Your letter is unchanged; try saying it another way.' })
+      return
+    }
+    const saved = await prisma.walkthrough.updateMany({ where: { id: w.id, status: 'draft' }, data: { letter } })
+    if (saved.count === 0) {
+      res.status(400).json({ error: 'Only a draft can be changed.' })
+      return
+    }
+    res.json(out((await mine(w.id, me.id))!))
+  } catch (error) {
+    const failure = classifyModelError(error, 'Could not change the letter')
+    logModelFailure('[walkthroughs] revise failed:', failure, error)
+    res.status(502).json({ error: `${failure.message} Your letter is unchanged.` })
+  }
 })
 
 // Write the letter again from the notes: after a failure, an edit to the

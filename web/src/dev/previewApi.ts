@@ -2330,7 +2330,7 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       previewWalkthroughs.unshift(w)
       return w
     }
-    const one = route.match(/^\/api\/walkthroughs\/([\w-]+)(?:\/(letter|generate|send))?$/)
+    const one = route.match(/^\/api\/walkthroughs\/([\w-]+)(?:\/(letter|generate|send|revise))?$/)
     const w = one ? previewWalkthroughs.find((x) => x.id === one[1]) : undefined
     if (!one || !w) return null
     if (!one[2] && method === 'DELETE') {
@@ -2343,6 +2343,11 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       w.since = Date.now()
     }
     if (one[2] === 'letter' && w.letter) w.letter = { ...w.letter, ...(body as object) }
+    // "Ask Wivoza" in the preview: a canned, visible change.
+    if (one[2] === 'revise' && w.letter) {
+      const l = { ...w.letter, ...((body.letter as object) ?? {}) }
+      w.letter = { ...l, summary: `${l.summary.split('. ')[0]}.`, closing: `${l.closing} (Changed as asked: ${String(body.request ?? '').slice(0, 60)})` }
+    }
     if (one[2] === 'send') {
       w.status = 'sent'
       w.sentAt = new Date().toISOString()

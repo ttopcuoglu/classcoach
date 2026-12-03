@@ -56,23 +56,66 @@ Plain text only, no markdown.
 ${input.sharedRules}`
 }
 
+export const WALKTHROUGH_REQUEST_MAX = 1000
+
+/// The letter as tags, the way the model writes it.
+export function letterAsTags(letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>): string {
+  return [
+    `<summary>${letter.summary}</summary>`,
+    ...letter.strengths.map((s) => `<strength>${s}</strength>`),
+    ...letter.improvements.map((s) => `<improvement>${s}</improvement>`),
+    `<closing>${letter.closing}</closing>`,
+  ].join('\n')
+}
+
+/// The supervisor asks for a change in their own words ("make it shorter",
+/// "mention the exit ticket"): the same letter back, changed only as asked.
+export function buildWalkthroughRevisePrompt(input: {
+  teacherFirstName: string
+  supervisorName: string
+  notes: string
+  fromObservation?: boolean
+  letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>
+  sharedRules: string
+}): string {
+  return `You are helping a school leader, ${input.supervisorName}, edit a walkthrough letter to ${input.teacherFirstName}, a teacher. ${input.supervisorName} will tell you what to change.
+
+${input.fromObservation ? `What ${input.supervisorName} recorded during the observation` : `What ${input.supervisorName} wrote down during the visit`}:
+"""
+${input.notes}
+"""
+
+The letter as it is now:
+${letterAsTags(input.letter)}
+
+How to edit it:
+- Make the change ${input.supervisorName} asks for, and only that. Keep every other part word for word.
+- Facts come from the notes above or from what ${input.supervisorName} tells you they saw. Never invent a moment, a number or a detail.
+- Keep the letter's shape: a summary, strengths (at most 6), things to try (at most 2), a closing. If asked to remove all things to try, leave none.
+- Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels.
+- If the request isn't about this letter, return the letter unchanged.
+
+Return the whole letter in the same tags, in the same order. Plain text only, no markdown.
+${input.sharedRules}`
+}
+
 function clean(text: string | null | undefined, max = LETTER_PART_MAX): string {
   const t = (text ?? '').replace(/\*\*/g, '').trim()
   return /^none\.?$/i.test(t) ? '' : t.slice(0, max)
 }
 
 /// Fail closed: a letter needs a summary and at least one strength.
-export function parseWalkthroughLetter(text: string): WalkthroughLetter | null {
+export function parseWalkthroughLetter(text: string, caps = { strengths: 4, improvements: 2 }): WalkthroughLetter | null {
   const all = (tag: string) => [...text.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => clean(m[1])).filter(Boolean)
   const summary = clean(extractTag(text, 'summary'))
-  const strengths = all('strength').slice(0, 4)
+  const strengths = all('strength').slice(0, caps.strengths)
   if (!summary || strengths.length === 0) return null
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
     summary,
     strengths,
-    improvements: all('improvement').slice(0, 2),
+    improvements: all('improvement').slice(0, caps.improvements),
     closing: clean(extractTag(text, 'closing')),
   }
 }

@@ -3714,6 +3714,10 @@ export function saveWalkthroughLetter(id: string, data: WalkthroughLetterEdit): 
 export function regenerateWalkthrough(id: string): Promise<Walkthrough> {
   return request(`/api/walkthroughs/${id}/generate`, { method: 'POST' })
 }
+/** "Ask Wivoza": a change in the supervisor's own words, applied to the letter as it is on screen. */
+export function reviseWalkthrough(id: string, ask: string, letter: WalkthroughLetterEdit): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/${id}/revise`, { method: 'POST', body: JSON.stringify({ request: ask, letter }) })
+}
 export function sendWalkthrough(id: string): Promise<Walkthrough> {
   return request(`/api/walkthroughs/${id}/send`, { method: 'POST' })
 }

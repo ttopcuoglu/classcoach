@@ -9,6 +9,7 @@ import {
   getObservationWalkthrough,
   getWalkthroughs,
   regenerateWalkthrough,
+  reviseWalkthrough,
   saveWalkthroughLetter,
   sendWalkthrough,
   updateWalkthrough,
@@ -416,7 +417,7 @@ function DraftEditor({
       )}
 
       <article className="overflow-hidden rounded-2xl border border-hairline bg-white">
-        <LetterHeader walkthrough={walkthrough} />
+        <LetterHeader walkthrough={walkthrough} letter={letter} />
         <div className="flex flex-col gap-5 px-6 py-6 text-[15px] text-ink sm:px-8">
           <p>Dear {walkthrough.greetingName},</p>
           <Grow value={letter.summary} label="Summary" onChange={(summary) => edit({ summary })} onBlur={() => save({ summary: letterRef.current.summary })} />
@@ -444,6 +445,15 @@ function DraftEditor({
           </p>
         </div>
       </article>
+
+      <AskWivoza
+        walkthrough={walkthrough}
+        current={() => {
+          const { summary, strengths, improvements, closing } = letterRef.current
+          return { summary, strengths, improvements, closing }
+        }}
+        onChanged={onChanged}
+      />
 
       <NotesBox
         walkthrough={walkthrough}
@@ -494,6 +504,72 @@ function DraftEditor({
         </button>
       </div>
     </div>
+  )
+}
+
+/// "Ask Wivoza": the principal says what to change in their own words, and
+/// the letter comes back changed only as asked. One step of undo.
+function AskWivoza({ walkthrough, current, onChanged }: { walkthrough: Walkthrough; current: () => WalkthroughLetterEdit; onChanged: (w: Walkthrough) => void }) {
+  const [ask, setAsk] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [before, setBefore] = useState<WalkthroughLetterEdit | null>(null)
+  const submit = async () => {
+    if (!ask.trim() || busy) return
+    setBusy(true)
+    setError(null)
+    const was = current()
+    try {
+      onChanged(await reviseWalkthrough(walkthrough.id, ask.trim(), was))
+      setBefore(was)
+      setAsk('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5">
+      <div>
+        <p className="font-semibold text-forest">Ask Wivoza to change it</p>
+        <p className="text-sm text-ink-soft">Say what you&rsquo;d like in your own words. Wivoza changes only that and keeps the rest.</p>
+      </div>
+      <textarea
+        value={ask}
+        onChange={(e) => setAsk(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit()
+        }}
+        rows={3}
+        maxLength={1000}
+        disabled={busy}
+        placeholder="For example: make it shorter, mention the exit ticket, or sound a little more formal."
+        className={input}
+      />
+      {error && <p className="text-sm text-terracotta-600">{error}</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" disabled={busy || !ask.trim()} className={btnPrimary} onClick={() => void submit()}>
+          {busy ? 'Changing the letter...' : 'Make the change'}
+        </button>
+        {before && !busy && (
+          <button
+            type="button"
+            className={btnSecondary}
+            onClick={async () => {
+              try {
+                onChanged(await saveWalkthroughLetter(walkthrough.id, before))
+                setBefore(null)
+              } catch (e) {
+                setError((e as Error).message)
+              }
+            }}
+          >
+            Undo the change
+          </button>
+        )}
+      </div>
+    </section>
   )
 }
 

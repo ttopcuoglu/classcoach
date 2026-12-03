@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyLetterEdits, buildWalkthroughPrompt, firstName, parseWalkthroughLetter } from './walkthroughLetter.ts'
+import { applyLetterEdits, buildWalkthroughPrompt, buildWalkthroughRevisePrompt, firstName, letterAsTags, parseWalkthroughLetter } from './walkthroughLetter.ts'
 import { LEAN_POSITIVE_RULE } from './rubricLens.ts'
 
 test('a letter needs a summary and a strength; improvements are capped at two', () => {
@@ -35,4 +35,15 @@ test('the greeting name', () => {
   assert.equal(firstName('Jonh Typol'), 'Jonh')
   assert.equal(firstName('Ms. Ana Rivera'), 'Ms. Rivera')
   assert.equal(firstName('maya@school.org'), 'maya@school.org')
+})
+
+test('a change request: the letter goes in as tags and comes back the same shape', () => {
+  const letter = { summary: 'A calm room.', strengths: ['Routine.', 'Questions.'], improvements: ['Check back tables.'], closing: '' }
+  const back = parseWalkthroughLetter(letterAsTags(letter), { strengths: 6, improvements: 2 })!
+  assert.deepEqual([back.summary, back.strengths, back.improvements, back.closing], [letter.summary, letter.strengths, letter.improvements, ''])
+  const p = buildWalkthroughRevisePrompt({ teacherFirstName: 'Ms. Then', supervisorName: 'Dana', notes: 'n', letter, sharedRules: '' })
+  assert.match(p, /<strength>Questions\.<\/strength>/)
+  assert.match(p, /only that\. Keep every other part word for word/)
+  const six = '<summary>S</summary>' + '<strength>A</strength>'.repeat(7)
+  assert.equal(parseWalkthroughLetter(six, { strengths: 6, improvements: 2 })!.strengths.length, 6)
 })
