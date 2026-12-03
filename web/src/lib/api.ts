@@ -162,6 +162,7 @@ export type UserProfile = {
   observationsReceived?: number
   /** Lesson plan reviews a supervisor sent this person. */
   planReviewsReceived?: number
+  walkthroughsReceived?: number
   /** For a supervisor: also teaches, so My Coaching stays (set by the school admin). */
   alsoTeaches?: boolean
   createdAt: string
@@ -3663,4 +3664,63 @@ export function sendLeaderChat(id: string, message: string): Promise<LeaderAttem
 
 export function setLeaderAttemptSaved(id: string, saved: boolean): Promise<LeaderAttempt> {
   return request(`/api/leaders/attempts/${id}`, { method: 'PATCH', body: JSON.stringify({ saved }) })
+}
+
+// ---- Walkthroughs (routes/walkthroughs.ts) ----
+
+export type WalkthroughStatus = 'generating' | 'draft' | 'failed' | 'sent'
+export type WalkthroughLetter = { version: 1; generatedAt: string; summary: string; strengths: string[]; improvements: string[]; closing: string }
+export type WalkthroughSummary = {
+  id: string
+  teacherId: string | null
+  teacherName: string
+  lessonTitle: string | null
+  gradeLevel: string | null
+  visitedAt: string
+  status: WalkthroughStatus
+  sentAt: string | null
+  createdAt: string
+}
+export type Walkthrough = WalkthroughSummary & {
+  /// The supervisor's own notes; never sent to the teacher.
+  notes?: string
+  failureReason?: string | null
+  letter: WalkthroughLetter | null
+  supervisorName: string
+  greetingName: string
+}
+export type WalkthroughLetterEdit = Partial<Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>>
+
+export function getWalkthroughs(): Promise<WalkthroughSummary[]> {
+  return request('/api/walkthroughs')
+}
+export function getWalkthrough(id: string): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/${id}`)
+}
+export function createWalkthrough(data: { teacherId: string | null; teacherName: string; lessonTitle?: string; gradeLevel?: string; visitedAt?: string; notes: string }): Promise<Walkthrough> {
+  return request('/api/walkthroughs', { method: 'POST', body: JSON.stringify(data) })
+}
+export function updateWalkthrough(
+  id: string,
+  data: { teacherId?: string | null; teacherName?: string; lessonTitle?: string | null; gradeLevel?: string | null; visitedAt?: string; notes?: string },
+): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/${id}`, { method: 'PATCH', body: JSON.stringify(data) })
+}
+export function saveWalkthroughLetter(id: string, data: WalkthroughLetterEdit): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/${id}/letter`, { method: 'PUT', body: JSON.stringify(data) })
+}
+export function regenerateWalkthrough(id: string): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/${id}/generate`, { method: 'POST' })
+}
+export function sendWalkthrough(id: string): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/${id}/send`, { method: 'POST' })
+}
+export function deleteWalkthrough(id: string): Promise<{ ok: true }> {
+  return request(`/api/walkthroughs/${id}`, { method: 'DELETE' })
+}
+export function getReceivedWalkthroughs(): Promise<(WalkthroughSummary & { supervisorName: string })[]> {
+  return request('/api/walkthroughs/received')
+}
+export function getReceivedWalkthrough(id: string): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/received/${id}`)
 }

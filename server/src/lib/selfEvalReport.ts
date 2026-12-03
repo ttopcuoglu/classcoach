@@ -14,7 +14,7 @@
 // lessons after 2026-11-04 carry Student-A stand-ins anyway.
 
 import { extractTag } from './extractTag.ts'
-import { RUBRIC_LEVEL_NAMES, type RubricEvidenceItem, type RubricLensComponent, type RubricLensResult, type RubricLevel } from './rubricLens.ts'
+import { LEAN_POSITIVE_RULE, RUBRIC_LEVEL_NAMES, type RubricEvidenceItem, type RubricLensComponent, type RubricLensResult, type RubricLevel } from './rubricLens.ts'
 
 // ---------------------------------------------------------------------------
 // The lesson plan, in referable sections
@@ -180,6 +180,7 @@ Rules:
 - Use only what the plan says. A plan is a document, not the lesson: never guess what happened in class.
 - Every level needs at least one exact quote from the plan, copied word for word (at most 30 words each) from one numbered section below. If you can't quote anything that bears on a component, the level is not_enough: say in the explanation what the plan would need to show. That is better than a guess.
 - Short plans are common. A plan that simply doesn't mention something gets not_enough for that component, not a low level.
+${LEAN_POSITIVE_RULE}
 - In <explanation>, say how the quoted words support the level, in 2 sentences and at most 45 words. Never write a level number or any level word (${levelWords}, unsatisfactory, basic, proficient, distinguished) there.
 
 The plan, in numbered sections:

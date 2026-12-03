@@ -11,6 +11,7 @@ import { audioSessionsRouter, failOrphanedAnalyses, failOrphanedTranscriptions }
 import { selfEvalSharesRouter } from './routes/selfEvalShares.ts'
 import { observationsRouter } from './routes/observations.ts'
 import { planReviewsRouter } from './routes/planReviews.ts'
+import { walkthroughsRouter } from './routes/walkthroughs.ts'
 import { authRouter } from './routes/auth.ts'
 import { billingRouter } from './routes/billing.ts'
 import { billingWebhookRouter } from './routes/billingWebhook.ts'
@@ -143,6 +144,7 @@ app.use('/api/audio-sessions', requireAuth, audioSessionsRouter)
 app.use('/api/self-eval-shares', requireAuth, selfEvalSharesRouter)
 app.use('/api/observations', requireAuth, observationsRouter)
 app.use('/api/plan-reviews', requireAuth, planReviewsRouter)
+app.use('/api/walkthroughs', requireAuth, walkthroughsRouter)
 app.use('/api/lesson-plans', requireAuth, lessonPlansRouter)
 app.use('/api/lesson-templates', requireAuth, lessonTemplatesRouter)
 app.use('/api/conversation-prep', requireAuth, conversationPrepRouter)

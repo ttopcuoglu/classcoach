@@ -641,7 +641,8 @@ authRouter.get('/me', requireAuth, async (req, res) => {
   // Observations page only when there is something on it (routes/observations.ts).
   const observationsReceived = await prisma.observation.count({ where: { teacherId: user.id, sentAt: { not: null } } })
   const planReviewsReceived = await prisma.lessonPlanReview.count({ where: { teacherId: user.id, sentAt: { not: null } } })
-  res.json({ ...(await withPlusAccess(user)), supervisesCount, observationsReceived, planReviewsReceived })
+  const walkthroughsReceived = await prisma.walkthrough.count({ where: { teacherId: user.id, sentAt: { not: null } } })
+  res.json({ ...(await withPlusAccess(user)), supervisesCount, observationsReceived, planReviewsReceived, walkthroughsReceived })
 })
 
 authRouter.post('/logout', (_req, res) => {

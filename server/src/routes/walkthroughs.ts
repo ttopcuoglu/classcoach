@@ -1,0 +1,277 @@
+// Walkthroughs (2026-12-03): a supervisor or principal writes up a short
+// classroom visit as a letter to the teacher (lib/walkthroughLetter.ts). The
+// same people and the same school rule as Observations (observer()). The
+// supervisor picks the teacher, writes what they saw, and Wivoza drafts the
+// letter; they edit every part and send it. The teacher reads it only once
+// sent, under "From my supervisor".
+
+import { Router } from 'express'
+import { anthropic, CLAUDE_MODEL } from '../lib/anthropic.ts'
+import { INSTRUCTION_PRIORITY_NOTICE, PRIVACY_NOTICE } from '../lib/coachPersona.ts'
+import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
+import { prisma } from '../lib/prisma.ts'
+import { maskStudentNames } from '../lib/studentNames.ts'
+import { checkAndLogUsage } from '../lib/usageLimit.ts'
+import {
+  applyLetterEdits,
+  buildWalkthroughPrompt,
+  firstName,
+  parseWalkthroughLetter,
+  WALKTHROUGH_NOTES_MAX,
+  WALKTHROUGH_NOTES_MIN,
+  type WalkthroughLetter,
+} from '../lib/walkthroughLetter.ts'
+import { observer, schoolTeacher } from './observations.ts'
+
+export const walkthroughsRouter = Router()
+
+const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
+const firstOf = (list: string | null | undefined) => (list ?? '').split(',').map((s) => s.trim()).filter(Boolean)[0] ?? null
+const nameOf = (u: { name: string | null; email: string }) => u.name ?? u.email
+
+const LIST_SELECT = {
+  id: true,
+  teacherId: true,
+  teacherName: true,
+  lessonTitle: true,
+  gradeLevel: true,
+  visitedAt: true,
+  status: true,
+  sentAt: true,
+  createdAt: true,
+} as const
+
+async function mine(id: string, supervisorId: string) {
+  return prisma.walkthrough.findFirst({ where: { id, supervisorId }, include: { supervisor: { select: { name: true, email: true } } } })
+}
+
+function out(w: NonNullable<Awaited<ReturnType<typeof mine>>>) {
+  const { supervisor, ...rest } = w
+  return { ...rest, supervisorName: nameOf(supervisor), greetingName: firstName(w.teacherName) }
+}
+
+/// A visit date from the page ("2026-12-03"), or now. Never in the future.
+function visitDate(v: unknown): Date {
+  const d = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? new Date(v.length === 10 ? `${v}T12:00:00` : v) : null
+  return d && !Number.isNaN(d.getTime()) && d.getTime() <= Date.now() + 36 * 3600 * 1000 ? d : new Date()
+}
+
+const cleanNotes = (v: unknown) => (typeof v === 'string' ? maskStudentNames([v.trim().slice(0, WALKTHROUGH_NOTES_MAX)]).texts[0] : '')
+
+// ---- the teacher's side ----
+
+walkthroughsRouter.get('/received', async (req, res) => {
+  const rows = await prisma.walkthrough.findMany({
+    where: { teacherId: req.user!.userId, sentAt: { not: null } },
+    select: { ...LIST_SELECT, supervisor: { select: { name: true, email: true } } },
+    orderBy: { sentAt: 'desc' },
+  })
+  res.json(rows.map(({ supervisor, ...r }) => ({ ...r, supervisorName: nameOf(supervisor) })))
+})
+
+// The letter only: the supervisor's own notes stay with the supervisor.
+walkthroughsRouter.get('/received/:id', async (req, res) => {
+  const w = await prisma.walkthrough.findFirst({
+    where: { id: String(req.params.id), teacherId: req.user!.userId, sentAt: { not: null } },
+    include: { supervisor: { select: { name: true, email: true } } },
+  })
+  if (!w || !w.letter) {
+    res.status(404).json({ error: 'Walkthrough not found.' })
+    return
+  }
+  const { notes: _notes, failureReason: _f, ...rest } = w
+  res.json(out(rest as typeof w))
+})
+
+// ---- the supervisor's side ----
+
+walkthroughsRouter.get('/', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  res.json(await prisma.walkthrough.findMany({ where: { supervisorId: me.id }, select: LIST_SELECT, orderBy: { createdAt: 'desc' } }))
+})
+
+walkthroughsRouter.post('/', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const teacherId = typeof req.body?.teacherId === 'string' && req.body.teacherId ? req.body.teacherId : null
+  const teacher = teacherId ? await schoolTeacher(teacherId, me) : null
+  if (teacherId && !teacher) {
+    res.status(400).json({ error: 'That teacher is not at your school.' })
+    return
+  }
+  const teacherName = teacher ? nameOf(teacher) : text(req.body?.teacherName, 120)
+  if (!teacherName) {
+    res.status(400).json({ error: 'Choose or type the teacher’s name.' })
+    return
+  }
+  const notes = cleanNotes(req.body?.notes)
+  if (notes.length < WALKTHROUGH_NOTES_MIN) {
+    res.status(400).json({ error: 'Write a few words about what you saw first.' })
+    return
+  }
+  const created = await prisma.walkthrough.create({
+    data: {
+      supervisorId: me.id,
+      organizationId: me.organizationId,
+      teacherId: teacher?.id ?? null,
+      teacherName,
+      lessonTitle: text(req.body?.lessonTitle, 160),
+      gradeLevel: text(req.body?.gradeLevel, 40) ?? firstOf(teacher?.gradeLevels),
+      visitedAt: visitDate(req.body?.visitedAt),
+      notes,
+      status: 'generating',
+    },
+  })
+  res.status(201).json(out((await mine(created.id, me.id))!))
+  void writeLetter(created.id)
+})
+
+walkthroughsRouter.get('/:id', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  if (!w) {
+    res.status(404).json({ error: 'Walkthrough not found.' })
+    return
+  }
+  res.json(out(w))
+})
+
+// The teacher (link a typed name to the account), the lesson, the date and
+// the notes, before sending.
+walkthroughsRouter.patch('/:id', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  if (!w || w.sentAt) {
+    res.status(w ? 400 : 404).json({ error: w ? 'This walkthrough was already sent.' : 'Walkthrough not found.' })
+    return
+  }
+  const body = req.body ?? {}
+  const data: Record<string, unknown> = {}
+  if ('teacherId' in body) {
+    const id = typeof body.teacherId === 'string' && body.teacherId ? body.teacherId : null
+    if (id) {
+      const t = await schoolTeacher(id, me)
+      if (!t) {
+        res.status(400).json({ error: 'That teacher is not at your school.' })
+        return
+      }
+      data.teacherId = t.id
+      data.teacherName = nameOf(t)
+    } else {
+      data.teacherId = null
+      const typed = text(body.teacherName, 120)
+      if (typed) data.teacherName = typed
+    }
+  }
+  for (const [key, max] of [['lessonTitle', 160], ['gradeLevel', 40]] as const) {
+    if (key in body) data[key] = text(body[key], max)
+  }
+  if ('visitedAt' in body) data.visitedAt = visitDate(body.visitedAt)
+  if ('notes' in body) {
+    const notes = cleanNotes(body.notes)
+    if (notes.length < WALKTHROUGH_NOTES_MIN) {
+      res.status(400).json({ error: 'Write a few words about what you saw first.' })
+      return
+    }
+    data.notes = notes
+  }
+  await prisma.walkthrough.update({ where: { id: w.id }, data })
+  res.json(out((await mine(w.id, me.id))!))
+})
+
+// The supervisor's edits to the letter.
+walkthroughsRouter.put('/:id/letter', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  const letter = w?.letter as WalkthroughLetter | null
+  if (!w || !letter || w.status !== 'draft') {
+    res.status(w ? 400 : 404).json({ error: w ? 'Only a draft can be changed.' : 'Walkthrough not found.' })
+    return
+  }
+  await prisma.walkthrough.update({ where: { id: w.id }, data: { letter: applyLetterEdits(letter, req.body ?? {}) } })
+  res.json(out((await mine(w.id, me.id))!))
+})
+
+// Write the letter again from the notes: after a failure, an edit to the
+// notes, or to start over.
+walkthroughsRouter.post('/:id/generate', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  if (!w || w.sentAt || !['draft', 'failed'].includes(w.status)) {
+    res.status(w ? 400 : 404).json({ error: w ? 'This letter can’t be written again now.' : 'Walkthrough not found.' })
+    return
+  }
+  await prisma.walkthrough.update({ where: { id: w.id }, data: { status: 'generating', failureReason: null } })
+  res.status(202).json(out((await mine(w.id, me.id))!))
+  void writeLetter(w.id)
+})
+
+walkthroughsRouter.post('/:id/send', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  if (!w || w.status !== 'draft' || !w.letter) {
+    res.status(w ? 400 : 404).json({ error: w ? 'Only a finished draft can be sent.' : 'Walkthrough not found.' })
+    return
+  }
+  if (!w.teacherId || !(await schoolTeacher(w.teacherId, me))) {
+    res.status(400).json({ error: 'Choose the teacher from your school before sending. A typed name can’t receive it in Wivoza.' })
+    return
+  }
+  await prisma.walkthrough.update({ where: { id: w.id }, data: { status: 'sent', sentAt: new Date() } })
+  res.json(out((await mine(w.id, me.id))!))
+})
+
+// Any of the supervisor's own walkthroughs; a sent one also leaves the
+// teacher's page (the page says so first).
+walkthroughsRouter.delete('/:id', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  if (!w) {
+    res.status(404).json({ error: 'Walkthrough not found.' })
+    return
+  }
+  await prisma.walkthrough.delete({ where: { id: w.id } })
+  res.json({ ok: true })
+})
+
+// ---- writing the letter ----
+
+export async function writeLetter(id: string): Promise<void> {
+  const w = await prisma.walkthrough.findUnique({ where: { id }, include: { supervisor: { select: { name: true, email: true } } } })
+  if (!w || w.status !== 'generating') return
+  const fail = (reason: string) => prisma.walkthrough.update({ where: { id }, data: { status: 'failed', failureReason: reason } })
+  const denied = await checkAndLogUsage(w.supervisorId, 'walkthrough')
+  if (denied) {
+    await fail(denied)
+    return
+  }
+  try {
+    const system = buildWalkthroughPrompt({
+      teacherFirstName: firstName(w.teacherName),
+      supervisorName: nameOf(w.supervisor),
+      lessonTitle: w.lessonTitle,
+      grade: w.gradeLevel,
+      notes: w.notes,
+      sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}`,
+    })
+    const resp = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 1500, system, messages: [{ role: 'user', content: 'Write the letter now.' }] })
+    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'))
+    if (!letter) {
+      await fail('Could not write the letter. Please try again.')
+      return
+    }
+    // Only if nobody sent or deleted it meanwhile.
+    await prisma.walkthrough.updateMany({ where: { id, status: 'generating' }, data: { status: 'draft', letter } })
+  } catch (error) {
+    const failure = classifyModelError(error, 'Could not write the letter')
+    logModelFailure('[walkthroughs] letter failed:', failure, error)
+    await fail(failure.message).catch(() => null)
+  }
+}

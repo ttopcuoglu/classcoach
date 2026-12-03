@@ -70,7 +70,7 @@ const NAV_GROUPS: NavGroup[] = [
 // (pages/observations/ReceivedObservations.tsx). Hidden until then: most
 // teachers will never be observed through Wivoza.
 function navGroupsFor(user: UserProfile | null): NavGroup[] {
-  if (!user?.observationsReceived && !user?.planReviewsReceived) return NAV_GROUPS
+  if (!user?.observationsReceived && !user?.planReviewsReceived && !user?.walkthroughsReceived) return NAV_GROUPS
   return NAV_GROUPS.map((g) =>
     g.label === 'Grow' ? { ...g, items: [...g.items, { to: '/observations', label: 'From my supervisor', icon: ClipboardIcon, subtitle: 'observations & reviews' }] } : g,
   )

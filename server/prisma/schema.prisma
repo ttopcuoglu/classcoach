@@ -88,6 +88,8 @@ model User {
   observationsReceived  Observation[] @relation("ObservationsReceived")
   planReviewsMade       LessonPlanReview[] @relation("PlanReviewsMade")
   planReviewsReceived   LessonPlanReview[] @relation("PlanReviewsReceived")
+  walkthroughsMade      Walkthrough[]      @relation("WalkthroughsMade")
+  walkthroughsReceived  Walkthrough[]      @relation("WalkthroughsReceived")
   // For a supervisor: whether they also teach. Off (the default) shows only
   // the supervisor workspace; on keeps My Coaching for their own classes.
   // Set by the school admin in Supervisor Assignments (2026-11-24).
@@ -1217,5 +1219,34 @@ model LessonPlanReview {
   updatedAt      DateTime  @updatedAt
 
   @@index([reviewerId, createdAt])
+  @@index([teacherId, sentAt])
+}
+
+// Walkthrough (2026-12-03): a short classroom visit written up as a letter
+// to the teacher. Supervisors and principals only; the teacher reads it once
+// sent, under "From my supervisor".
+model Walkthrough {
+  id             String    @id @default(cuid())
+  supervisorId   String
+  supervisor     User      @relation("WalkthroughsMade", fields: [supervisorId], references: [id], onDelete: Cascade)
+  organizationId String?
+  teacherId      String?
+  teacher        User?     @relation("WalkthroughsReceived", fields: [teacherId], references: [id], onDelete: SetNull)
+  teacherName    String
+  lessonTitle    String?
+  gradeLevel     String?
+  visitedAt      DateTime  @default(now())
+  // What the supervisor saw, in their own words (student names masked).
+  notes          String
+  // generating → draft → sent; "failed" = could not be written.
+  status         String    @default("generating")
+  failureReason  String?
+  // { summary, strengths[], improvements[], closing }: the letter.
+  letter         Json?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([supervisorId, createdAt])
   @@index([teacherId, sentAt])
 }

@@ -65,6 +65,8 @@ export type UsageAction =
   | 'observation_planning'
   // A supervisor's lesson plan review (routes/planReviews.ts).
   | 'plan_review'
+  // A walkthrough letter (routes/walkthroughs.ts).
+  | 'walkthrough'
   | 'hard_look'
   // Lesson Debrief's on-request idea connected to a school focus the teacher
   // chose (lib/debriefSchoolFocus.ts).

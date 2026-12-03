@@ -37,6 +37,7 @@ const PROFILE: Json = {
   supervisesCount: new URLSearchParams(window.location.search).has('supervisor') ? 2 : 0,
   observationsReceived: new URLSearchParams(window.location.search).has('observed') ? 1 : 0,
   planReviewsReceived: new URLSearchParams(window.location.search).has('observed') ? 1 : 0,
+  walkthroughsReceived: new URLSearchParams(window.location.search).has('observed') ? 1 : 0,
   // `?teaches=1` makes the preview supervisor one who also teaches.
   alsoTeaches: new URLSearchParams(window.location.search).has('teaches'),
   jobTitle: 'Teacher',
@@ -2257,6 +2258,66 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
   // Lesson Plan Eval (`?supervisor=1`): a list, a new review written a few
   // seconds after it is made, levels, sending. `?observed=1` gives the teacher
   // one received review too.
+  // Walkthroughs (`?supervisor=1`): a list, a letter written a few seconds
+  // after the notes, edits, sending. `?observed=1` gives the teacher one.
+  if (path.startsWith('/api/walkthroughs')) {
+    const route = path.split('?')[0]
+    const asTeacher = (w: PreviewWalkthrough) => {
+      const { notes: _n, since: _s, ...rest } = w
+      return rest
+    }
+    if (route === '/api/walkthroughs/received') return previewWalkthroughs.filter((w) => w.sentAt).map(asTeacher)
+    const got = route.match(/^\/api\/walkthroughs\/received\/([\w-]+)$/)
+    if (got) {
+      const w = previewWalkthroughs.find((x) => x.id === got[1] && x.sentAt)
+      return w ? asTeacher(w) : null
+    }
+    if (route === '/api/walkthroughs' && method === 'GET') return previewWalkthroughs
+    if (route === '/api/walkthroughs' && method === 'POST') {
+      const name = String(body.teacherName ?? 'Maya Chen')
+      const w: PreviewWalkthrough = {
+        id: `preview-walk-${previewWalkthroughs.length + 1}`,
+        teacherId: (body.teacherId as string | null) ?? null,
+        teacherName: name,
+        greetingName: name.split(/\s+/)[0],
+        supervisorName: 'Preview Dept Head',
+        lessonTitle: (body.lessonTitle as string) ?? null,
+        gradeLevel: (body.gradeLevel as string) ?? null,
+        visitedAt: new Date().toISOString(),
+        notes: String(body.notes ?? ''),
+        status: 'generating',
+        failureReason: null,
+        letter: null,
+        sentAt: null,
+        createdAt: new Date().toISOString(),
+        since: Date.now(),
+      }
+      previewWalkthroughs.unshift(w)
+      return w
+    }
+    const one = route.match(/^\/api\/walkthroughs\/([\w-]+)(?:\/(letter|generate|send))?$/)
+    const w = one ? previewWalkthroughs.find((x) => x.id === one[1]) : undefined
+    if (!one || !w) return null
+    if (!one[2] && method === 'DELETE') {
+      previewWalkthroughs.splice(previewWalkthroughs.indexOf(w), 1)
+      return { ok: true }
+    }
+    if (!one[2] && method === 'PATCH' && typeof body.notes === 'string') w.notes = body.notes
+    if (one[2] === 'generate') {
+      w.status = 'generating'
+      w.since = Date.now()
+    }
+    if (one[2] === 'letter' && w.letter) w.letter = { ...w.letter, ...(body as object) }
+    if (one[2] === 'send') {
+      w.status = 'sent'
+      w.sentAt = new Date().toISOString()
+    }
+    if (w.status === 'generating' && Date.now() - w.since > 2000) {
+      w.status = 'draft'
+      w.letter = previewWalkthroughLetter()
+    }
+    return w
+  }
   if (path.startsWith('/api/plan-reviews')) {
     const route = path.split('?')[0]
     if (route === '/api/plan-reviews/received') return previewPlanReviews.filter((r) => r.sentAt).map((r) => ({ ...r, reviewerName: 'Preview Dept Head' }))
@@ -3026,3 +3087,59 @@ export function installPreviewApi() {
   }
   console.info('[preview] /api/* is answering from canned data (dev only)')
 }
+
+type PreviewWalkthrough = {
+  id: string
+  teacherId: string | null
+  teacherName: string
+  greetingName: string
+  supervisorName: string
+  lessonTitle: string | null
+  gradeLevel: string | null
+  visitedAt: string
+  notes: string
+  status: string
+  failureReason: string | null
+  letter: { version: 1; generatedAt: string; summary: string; strengths: string[]; improvements: string[]; closing: string } | null
+  sentAt: string | null
+  createdAt: string
+  since: number
+}
+
+function previewWalkthroughLetter(): NonNullable<PreviewWalkthrough['letter']> {
+  return {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    summary:
+      'Thank you for welcoming me into your class this morning. It was a pleasure to see students settle in quickly and get straight to work on the warm-up, and the room had a calm, focused energy the whole time I was there.',
+    strengths: [
+      'Your entry routine is clearly established: students picked up the warm-up and started without any prompting, which gave you the first minutes of class for learning.',
+      'You asked students to explain how they got their answers, not just what the answer was, and several students built on a classmate’s reasoning.',
+      'The anchor chart on ratios was visible and students referred to it while working, so the wall was doing real work for them.',
+    ],
+    improvements: ['During partner work, try a quick check-in with the two back tables first; a few students there waited a while before getting started.'],
+    closing: 'Thank you for the care you put into this class. I look forward to coming back and seeing how the unit develops.',
+  }
+}
+
+const previewWalkthroughs: PreviewWalkthrough[] = new URLSearchParams(window.location.search).has('observed')
+  ? [
+      {
+        id: 'preview-walk-sent',
+        teacherId: 'preview-user',
+        teacherName: 'Preview Teacher',
+        greetingName: 'Preview',
+        supervisorName: 'Preview Dept Head',
+        lessonTitle: 'Math, ratios',
+        gradeLevel: '6',
+        visitedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+        notes: 'Warm-up running on entry. Students explaining reasoning.',
+        status: 'sent',
+        failureReason: null,
+        letter: previewWalkthroughLetter(),
+        sentAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+        createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+        since: 0,
+      },
+    ]
+  : []

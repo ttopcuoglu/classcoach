@@ -1,0 +1,98 @@
+// A walkthrough write-up (2026-12-03): a short classroom visit, written as a
+// letter from the supervisor to the teacher. The user's format: a positive
+// summary, mostly strengths, one (at most two) improvements, a good ending.
+// Built only from what the supervisor wrote down; the supervisor edits every
+// part before sending.
+
+import { extractTag } from './extractTag.ts'
+
+export type WalkthroughLetter = {
+  version: 1
+  generatedAt: string
+  summary: string
+  strengths: string[]
+  improvements: string[]
+  closing: string
+}
+
+export const WALKTHROUGH_NOTES_MAX = 6000
+export const WALKTHROUGH_NOTES_MIN = 20
+export const LETTER_PART_MAX = 1500
+
+export function buildWalkthroughPrompt(input: {
+  teacherFirstName: string
+  supervisorName: string
+  lessonTitle: string | null
+  grade: string | null
+  notes: string
+  sharedRules: string
+}): string {
+  const lesson = [input.grade ? `grade ${input.grade}` : null, input.lessonTitle ? `"${input.lessonTitle}"` : null].filter(Boolean).join(' ')
+  return `You are helping a school leader, ${input.supervisorName}, write up a short walkthrough visit to ${input.teacherFirstName}'s classroom${lesson ? ` (${lesson})` : ''}. The write-up is a letter to the teacher, like a warm, professional email from their leader. ${input.supervisorName} reads and edits it before sending.
+
+What ${input.supervisorName} wrote down during the visit:
+"""
+${input.notes}
+"""
+
+How to write it:
+- Write to the teacher directly ("you", "your class"), in ${input.supervisorName}'s voice ("I"). Warm, specific and encouraging, never gushing.
+- Use only what the notes say. A walkthrough is a few minutes: never invent a moment, a number or a detail, and never guess at what happened before or after the visit.
+- Strengths are most of the letter. Name exactly what was seen and why it matters for students.
+- One improvement, two only if the notes clearly point to two. Frame it as a next step to try, small and concrete, never as a failing. If the notes suggest nothing to improve, offer one small way to build on a strength.
+- Never name or describe an individual student.
+- No greeting and no sign-off: those are added for you. No Danielson levels or level words.
+
+Write, in this order:
+<summary>2-3 sentences (60 words at most): a positive overview of the visit.</summary>
+<strength>one specific strength (40 words at most)</strength> (2 to 4 of these)
+<improvement>one next step to try (40 words at most)</improvement> (1, or 2 at most)
+<closing>1-2 sentences (40 words at most): a warm, encouraging ending.</closing>
+
+Plain text only, no markdown.
+${input.sharedRules}`
+}
+
+function clean(text: string | null | undefined, max = LETTER_PART_MAX): string {
+  const t = (text ?? '').replace(/\*\*/g, '').trim()
+  return /^none\.?$/i.test(t) ? '' : t.slice(0, max)
+}
+
+/// Fail closed: a letter needs a summary and at least one strength.
+export function parseWalkthroughLetter(text: string): WalkthroughLetter | null {
+  const all = (tag: string) => [...text.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => clean(m[1])).filter(Boolean)
+  const summary = clean(extractTag(text, 'summary'))
+  const strengths = all('strength').slice(0, 4)
+  if (!summary || strengths.length === 0) return null
+  return {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    summary,
+    strengths,
+    improvements: all('improvement').slice(0, 2),
+    closing: clean(extractTag(text, 'closing')),
+  }
+}
+
+/// The supervisor's edits to a draft: each part trimmed and capped; empty
+/// list items are dropped. Anything not sent keeps its current value.
+export function applyLetterEdits(letter: WalkthroughLetter, body: Record<string, unknown>): WalkthroughLetter {
+  const str = (v: unknown, fallback: string) => (typeof v === 'string' ? clean(v) : fallback)
+  const list = (v: unknown, fallback: string[], max: number) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => clean(x)).filter(Boolean).slice(0, max) : fallback
+  return {
+    ...letter,
+    summary: str(body.summary, letter.summary),
+    strengths: list(body.strengths, letter.strengths, 6),
+    improvements: list(body.improvements, letter.improvements, 3),
+    closing: str(body.closing, letter.closing),
+  }
+}
+
+/// The name the letter greets: the first name, or "Ms. Rivera" when the
+/// account is named with a title.
+export function firstName(name: string): string {
+  const parts = name.trim().split(/\s+/)
+  if (parts.length > 1 && /^(mr|mrs|ms|mx|miss|dr)\.?$/i.test(parts[0])) return `${parts[0]} ${parts[parts.length - 1]}`
+  return parts[0] || name.trim()
+}

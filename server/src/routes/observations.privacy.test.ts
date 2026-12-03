@@ -45,6 +45,7 @@ before(async () => {
   const { observationsRouter } = await import('./observations.ts')
   const { audioSessionsRouter } = await import('./audioSessions.ts')
   const { planReviewsRouter } = await import('./planReviews.ts')
+  const { walkthroughsRouter } = await import('./walkthroughs.ts')
 
   const org = await prisma.organization.create({ data: { name: 'Maple Ridge Academy', joinCode: 'MAPLE4' } })
   const otherOrg = await prisma.organization.create({ data: { name: 'Elm Street School', joinCode: 'ELM444' } })
@@ -65,6 +66,7 @@ before(async () => {
   app.use('/api/observations', observationsRouter)
   app.use('/api/audio-sessions', audioSessionsRouter)
   app.use('/api/plan-reviews', planReviewsRouter)
+  app.use('/api/walkthroughs', walkthroughsRouter)
   const server = app.listen(0)
   await new Promise<void>((resolve) => server.once('listening', () => resolve()))
   const { port: httpPort } = server.address() as AddressInfo
@@ -285,4 +287,48 @@ test('a principal has the supervisor menu without supervising anyone', async () 
   assert.ok(found.some((t) => t.id === teacher), 'teachers at their school')
   assert.ok(!found.some((t) => t.id === ctx!.ids.outsider), 'never another school')
   assert.equal((await call('/api/observations', colleague)).status, 403, 'a teacher still cannot')
+})
+
+test('walkthroughs: supervisors and principals, their school only, the teacher reads the letter once sent and never the notes', async () => {
+  const { supervisor, teacher, colleague, outsider, principal } = ctx!.ids
+  const notes = 'NOTES-NEVER-SENT warm-up running on entry; pairs explaining their reasoning; anchor chart in use.'
+  assert.equal((await call('/api/walkthroughs', teacher, post({ teacherName: 'x', notes }))).status, 403, 'not a teacher')
+  assert.equal((await call('/api/walkthroughs', principal)).status, 200, 'a principal can')
+  assert.equal((await call('/api/walkthroughs', supervisor, post({ teacherId: outsider, notes }))).status, 400, 'never another school')
+  assert.equal((await call('/api/walkthroughs', supervisor, post({ teacherId: teacher, notes: 'short' }))).status, 400, 'needs notes')
+  const created = await call('/api/walkthroughs', supervisor, post({ teacherId: teacher, lessonTitle: 'Science', visitedAt: '2026-12-01', notes }))
+  assert.equal(created.status, 201)
+  const id = created.body.id as string
+  assert.equal(created.body.greetingName, 'Ms. Rivera', 'a title keeps the last name')
+  assert.equal(created.body.gradeLevel, '8th', 'from the teacher when not given')
+  for (let i = 0; i < 100; i++) {
+    const row = await ctx!.prisma.walkthrough.findUnique({ where: { id }, select: { status: true } })
+    if (row?.status !== 'generating') break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  assert.equal((await ctx!.prisma.walkthrough.findUnique({ where: { id } }))?.status, 'failed', 'no Claude here: fails, never hangs')
+
+  await ctx!.prisma.walkthrough.update({
+    where: { id },
+    data: { status: 'draft', letter: { version: 1, generatedAt: 'x', summary: 'A calm room.', strengths: ['Routine.', 'Questions.'], improvements: ['Check back tables.'], closing: 'Thanks!' } },
+  })
+  assert.equal((await call(`/api/walkthroughs/${id}`, colleague)).status, 403)
+  assert.equal((await call(`/api/walkthroughs/${id}`, principal)).status, 404, 'another supervisor’s draft is not theirs')
+  assert.equal((await call(`/api/walkthroughs/received/${id}`, teacher)).status, 404, 'not before it is sent')
+  const edited = await call(`/api/walkthroughs/${id}/letter`, supervisor, { method: 'PUT', body: JSON.stringify({ strengths: ['Routine.', '  '], improvements: [] }) })
+  assert.deepEqual(edited.body.letter.strengths, ['Routine.'], 'empty items dropped')
+  assert.deepEqual(edited.body.letter.improvements, [])
+  assert.equal(edited.body.letter.summary, 'A calm room.', 'untouched parts kept')
+  assert.equal((await call(`/api/walkthroughs/${id}/send`, supervisor, post({}))).status, 200)
+  assert.equal((await call(`/api/walkthroughs/${id}/letter`, supervisor, { method: 'PUT', body: JSON.stringify({ summary: 'x' }) })).status, 400, 'sent is final')
+  const received = await call(`/api/walkthroughs/received/${id}`, teacher)
+  assert.equal(received.status, 200)
+  assert.equal(received.body.supervisorName, 'Assistant Principal')
+  assert.ok(!JSON.stringify(received.body).includes('NOTES-NEVER-SENT'), 'the supervisor’s notes stay with them')
+  assert.equal((await call(`/api/walkthroughs/received/${id}`, colleague)).status, 404)
+  const list = (await call('/api/walkthroughs/received', teacher)).body as unknown[]
+  assert.equal(list.length, 1)
+  assert.ok(!JSON.stringify(list).includes('NOTES-NEVER-SENT'))
+  assert.equal((await call(`/api/walkthroughs/${id}`, supervisor, { method: 'DELETE' })).status, 200)
+  assert.equal((await call(`/api/walkthroughs/received/${id}`, teacher)).status, 404)
 })

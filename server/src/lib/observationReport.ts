@@ -10,7 +10,7 @@
 
 import { analyzeTranscript, detectLessonContent, type Segment } from './audioAnalysis.ts'
 import { extractTag } from './extractTag.ts'
-import { buildRubricEvidence, RUBRIC_FRAMEWORKS, RUBRIC_LEVEL_NAMES, stripMomentReferences, type RubricEvidenceItem, type RubricLevel } from './rubricLens.ts'
+import { buildRubricEvidence, RUBRIC_FRAMEWORKS, RUBRIC_LEVEL_NAMES, LEAN_POSITIVE_RULE, stripMomentReferences, type RubricEvidenceItem, type RubricLevel } from './rubricLens.ts'
 import type { PlanSection, PlanningComponent } from './selfEvalReport.ts'
 
 // ---- the five questions ----
@@ -237,6 +237,7 @@ The levels, judged on this one lesson:
 4 ${RUBRIC_LEVEL_NAMES[4]}: everything in 3, and students themselves carry part of it (they run routines, build on each other's ideas, check their own work).
 Rules:
 - Give a level only when at least one source bears on the component (a cited moment, a cited note, or an answer that is evidence). Otherwise the level is not_enough. That is better than a guess.
+${LEAN_POSITIVE_RULE}
 - Never put a level number or a level word (${levelWords}, unsatisfactory, basic, proficient, distinguished, effective) in <reason>, <disagreement> or <next_step>.
 - <reason> names its sources plainly, for example "From the recording, most questions asked students to explain; you noted pairs stayed on task."
 - Write to the supervisor about the teacher, in the third person ("the teacher"). Never name or describe an individual student.

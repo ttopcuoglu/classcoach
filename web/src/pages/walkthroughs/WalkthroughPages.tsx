@@ -1,0 +1,556 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { TeacherBox, type TeacherPick } from '../../components/SchoolTeacherBox'
+import { LetterHeader, WalkthroughLetterView, walkthroughWhen } from '../../components/WalkthroughLetterView'
+import {
+  createWalkthrough,
+  deleteWalkthrough,
+  getWalkthrough,
+  getWalkthroughs,
+  regenerateWalkthrough,
+  saveWalkthroughLetter,
+  sendWalkthrough,
+  updateWalkthrough,
+  type Walkthrough,
+  type WalkthroughLetter,
+  type WalkthroughLetterEdit,
+  type WalkthroughStatus,
+  type WalkthroughSummary,
+} from '../../lib/api'
+import { PageHeader } from '../evaluations/common'
+
+// Walkthroughs (School Workspace > Observe > Walkthroughs, 2026-12-03): a
+// supervisor or principal writes down what they saw on a short visit, and
+// Wivoza drafts a letter to the teacher: a positive summary, mostly
+// strengths, one or two things to try, a warm ending. They edit every part
+// and send it; the teacher reads it under "From my supervisor".
+
+export default function WalkthroughPages() {
+  const { id } = useParams()
+  if (id === 'new') return <NewWalkthrough />
+  return id ? <WalkthroughFlow id={id} /> : <WalkthroughList />
+}
+
+const btnPrimary = 'rounded-xl bg-forest px-5 py-2.5 text-sm font-semibold text-cream hover:bg-forest/90 disabled:bg-hairline disabled:text-ink-soft'
+const btnSecondary = 'rounded-xl border border-hairline bg-white px-4 py-2.5 text-sm font-semibold text-forest hover:border-forest disabled:opacity-50'
+const input = 'w-full rounded-xl border border-hairline bg-white px-4 py-2.5 text-sm text-ink focus:border-forest focus:outline-none'
+const GRADES = ['6', '7', '8', '9', '10', '11', '12']
+const NOTES_MIN = 20
+const NOTES_PLACEHOLDER =
+  'What you saw and heard: how the lesson opened, what students were doing, routines, questions, the room. Short phrases are fine.'
+
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function Shell({ children, back }: { children: ReactNode; back?: boolean }) {
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-8 sm:px-8">
+      {back && (
+        <Link to="/admin/walkthroughs" className="text-sm text-ink-soft hover:text-forest">
+          ← All walkthroughs
+        </Link>
+      )}
+      {children}
+    </div>
+  )
+}
+
+const STATUS: Record<WalkthroughStatus, { label: string; tone: string }> = {
+  generating: { label: 'Writing', tone: 'bg-gold-tint text-terracotta-600' },
+  draft: { label: 'Draft', tone: 'bg-mint-tint/70 text-forest' },
+  failed: { label: 'Needs a retry', tone: 'bg-terracotta/15 text-terracotta-600' },
+  sent: { label: 'Sent', tone: 'bg-forest text-cream' },
+}
+
+// ---- the list ----
+
+function WalkthroughList() {
+  const [rows, setRows] = useState<WalkthroughSummary[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    getWalkthroughs()
+      .then(setRows)
+      .catch((e: Error) => setError(e.message))
+  }, [])
+  return (
+    <Shell>
+      <PageHeader
+        crumb="Walkthroughs"
+        title="Walkthroughs"
+        blurb="A short visit, written up as a letter to the teacher. Write down what you saw; Wivoza drafts the letter, and you edit it and send it."
+        aside={
+          <Link to="/admin/walkthroughs/new" className={btnPrimary}>
+            New Walkthrough
+          </Link>
+        }
+      />
+      {error && <p className="text-sm text-terracotta-600">{error}</p>}
+      {!rows && !error && <p className="text-sm text-ink-soft">Loading...</p>}
+      {rows && rows.length === 0 && <div className="rounded-2xl border border-dashed border-hairline p-6 text-sm text-ink-soft">No walkthroughs yet.</div>}
+      {rows && rows.length > 0 && (
+        <section className="overflow-hidden rounded-2xl border border-hairline bg-white">
+          {rows.map((r) => (
+            <div key={r.id} className="flex items-center gap-2 border-b border-hairline/70 pr-3 last:border-0 hover:bg-cream/40">
+              <Link to={`/admin/walkthroughs/${r.id}`} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink">{r.teacherName}</p>
+                  <p className="text-sm text-ink-soft">
+                    {[r.lessonTitle, r.gradeLevel ? `Grade ${r.gradeLevel}` : null, new Date(r.visitedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS[r.status].tone}`}>{STATUS[r.status].label}</span>
+              </Link>
+              <button
+                type="button"
+                aria-label={`Delete the walkthrough for ${r.teacherName}`}
+                className="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-terracotta-600 hover:bg-terracotta/10"
+                onClick={async () => {
+                  const ask = r.sentAt
+                    ? `Delete the walkthrough sent to ${r.teacherName}? It will also disappear from their page. This can’t be undone.`
+                    : `Delete the walkthrough for ${r.teacherName}? This can’t be undone.`
+                  if (!window.confirm(ask)) return
+                  try {
+                    await deleteWalkthrough(r.id)
+                    setRows((list) => (list ? list.filter((x) => x.id !== r.id) : list))
+                  } catch (e) {
+                    setError((e as Error).message)
+                  }
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+    </Shell>
+  )
+}
+
+// ---- a new walkthrough ----
+
+function NewWalkthrough() {
+  const navigate = useNavigate()
+  const [teacher, setTeacher] = useState<TeacherPick>({ id: null, name: '' })
+  const [lesson, setLesson] = useState('')
+  const [grade, setGrade] = useState('')
+  const [date, setDate] = useState(today())
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const optional = <span className="font-normal text-ink-soft"> (optional)</span>
+  const ready = !!teacher.name.trim() && notes.trim().length >= NOTES_MIN
+
+  return (
+    <Shell back>
+      <PageHeader crumb="Walkthroughs" title="New Walkthrough" blurb="Who you visited and what you saw. Wivoza turns your notes into a letter you can edit before sending." />
+      <section className="flex flex-col gap-5 rounded-2xl border border-hairline bg-white p-6">
+        <label className="flex flex-col gap-1.5 text-sm font-semibold text-forest">
+          Teacher
+          <TeacherBox
+            value={teacher}
+            onChange={(t) => {
+              setTeacher(t)
+              if (t.id) {
+                if (!lesson.trim() && t.subject) setLesson(t.subject)
+                const g = (t.gradeLevel ?? '').replace(/(st|nd|rd|th)$/i, '')
+                if (!grade && GRADES.includes(g)) setGrade(g)
+              }
+            }}
+          />
+        </label>
+        <div className="grid gap-4 sm:grid-cols-[1fr_10rem_11rem]">
+          <label className="flex flex-col gap-1.5 text-sm font-semibold text-forest">
+            <span>Subject/Lesson{optional}</span>
+            <input value={lesson} onChange={(e) => setLesson(e.target.value)} placeholder="For example: Math, ratios" className={input} />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-semibold text-forest">
+            <span>Grade{optional}</span>
+            <select value={grade} onChange={(e) => setGrade(e.target.value)} className={input}>
+              <option value="">Choose</option>
+              {GRADES.map((g) => (
+                <option key={g} value={g}>
+                  Grade {g}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-semibold text-forest">
+            <span>Date</span>
+            <input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value || today())} className={input} />
+          </label>
+        </div>
+        <label className="flex flex-col gap-1.5 text-sm font-semibold text-forest">
+          What you saw
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={8} maxLength={6000} placeholder={NOTES_PLACEHOLDER} className={input} />
+          <span className="text-xs font-normal text-ink-soft">Only you see these notes. The teacher receives the letter.</span>
+        </label>
+        {error && <p className="text-sm text-terracotta-600">{error}</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={busy || !ready}
+            className={btnPrimary}
+            onClick={async () => {
+              setBusy(true)
+              setError(null)
+              try {
+                const w = await createWalkthrough({
+                  teacherId: teacher.id,
+                  teacherName: teacher.name.trim(),
+                  lessonTitle: lesson.trim() || undefined,
+                  gradeLevel: grade || undefined,
+                  visitedAt: date,
+                  notes,
+                })
+                navigate(`/admin/walkthroughs/${w.id}`)
+              } catch (e) {
+                setError((e as Error).message)
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? 'Starting...' : 'Write the letter'}
+          </button>
+          {!teacher.name.trim() ? (
+            <span className="text-sm text-ink-soft">Add the teacher first.</span>
+          ) : (
+            notes.trim().length < NOTES_MIN && <span className="text-sm text-ink-soft">Write a few words about what you saw.</span>
+          )}
+        </div>
+      </section>
+    </Shell>
+  )
+}
+
+// ---- one walkthrough, whatever step it is at ----
+
+function WalkthroughFlow({ id }: { id: string }) {
+  const navigate = useNavigate()
+  const [w, setW] = useState<Walkthrough | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const reload = useCallback(() => getWalkthrough(id).then(setW).catch((e: Error) => setError(e.message)), [id])
+  useEffect(() => {
+    void reload()
+  }, [reload])
+  const writing = w?.status === 'generating'
+  useEffect(() => {
+    if (!writing) return
+    const t = window.setInterval(() => void reload(), 2500)
+    return () => window.clearInterval(t)
+  }, [writing, reload])
+
+  if (error && !w) {
+    return (
+      <Shell back>
+        <p className="text-sm text-terracotta-600">{error}</p>
+      </Shell>
+    )
+  }
+  if (!w) {
+    return (
+      <Shell back>
+        <p className="text-sm text-ink-soft">Loading...</p>
+      </Shell>
+    )
+  }
+  const header = <PageHeader crumb="Walkthroughs" title={w.teacherName} blurb={[w.lessonTitle, w.gradeLevel ? `Grade ${w.gradeLevel}` : null, walkthroughWhen(w)].filter(Boolean).join(' · ')} />
+
+  if (writing) {
+    return (
+      <Shell back>
+        {header}
+        <section className="rounded-2xl border border-hairline bg-white p-6">
+          <p className="font-heading text-lg font-bold text-forest">Writing the letter...</p>
+          <p className="mt-1 text-sm text-ink-soft">This usually takes a few seconds.</p>
+        </section>
+      </Shell>
+    )
+  }
+  if (w.status === 'failed') {
+    return (
+      <Shell back>
+        {header}
+        <section className="rounded-2xl border border-terracotta/30 bg-white p-6">
+          <p className="font-heading text-lg font-bold text-forest">The letter couldn&rsquo;t be written</p>
+          <p className="mt-1 text-sm text-ink-soft">{w.failureReason ?? 'Something went wrong.'} Your notes are saved.</p>
+          <button type="button" className={`${btnPrimary} mt-4`} onClick={() => regenerateWalkthrough(w.id).then(setW).catch((e: Error) => setError(e.message))}>
+            Try again
+          </button>
+        </section>
+      </Shell>
+    )
+  }
+  if (w.status === 'sent' || !w.letter) {
+    return (
+      <Shell back>
+        {header}
+        {w.sentAt && (
+          <p className="rounded-xl bg-mint-tint/40 px-4 py-3 text-sm text-forest">
+            Sent to {w.teacherName} on {new Date(w.sentAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}.
+          </p>
+        )}
+        {w.letter && <WalkthroughLetterView walkthrough={w} letter={w.letter} />}
+        {w.notes && <NotesBox walkthrough={w} />}
+      </Shell>
+    )
+  }
+  return (
+    <Shell back>
+      {header}
+      <DraftEditor walkthrough={w} onChanged={setW} onDeleted={() => navigate('/admin/walkthroughs')} />
+    </Shell>
+  )
+}
+
+/// The supervisor's own notes: read-only once sent, editable (then rewrite)
+/// on a draft.
+function NotesBox({ walkthrough, onRewrite }: { walkthrough: Walkthrough; onRewrite?: (notes: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false)
+  const [notes, setNotes] = useState(walkthrough.notes ?? '')
+  const [busy, setBusy] = useState(false)
+  return (
+    <details className="rounded-2xl border border-hairline bg-white p-5" open={editing || undefined}>
+      <summary className="cursor-pointer text-sm font-semibold text-forest">Your notes from the visit (only you see these)</summary>
+      {editing ? (
+        <div className="mt-3 flex flex-col gap-3">
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={7} maxLength={6000} className={input} />
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={busy || notes.trim().length < NOTES_MIN}
+              className={btnPrimary}
+              onClick={async () => {
+                setBusy(true)
+                await onRewrite?.(notes)
+                setBusy(false)
+                setEditing(false)
+              }}
+            >
+              Save and write the letter again
+            </button>
+            <button type="button" className={btnSecondary} onClick={() => (setNotes(walkthrough.notes ?? ''), setEditing(false))}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="mt-3 whitespace-pre-wrap text-sm text-ink">{walkthrough.notes}</p>
+          {onRewrite && (
+            <button type="button" className={`${btnSecondary} mt-3`} onClick={() => setEditing(true)}>
+              Edit notes
+            </button>
+          )}
+        </>
+      )}
+    </details>
+  )
+}
+
+function DraftEditor({ walkthrough, onChanged, onDeleted }: { walkthrough: Walkthrough; onChanged: (w: Walkthrough) => void; onDeleted: () => void }) {
+  const [letter, setLetter] = useState<WalkthroughLetter>(walkthrough.letter!)
+  const [teacher, setTeacher] = useState<TeacherPick>({ id: walkthrough.teacherId, name: walkthrough.teacherName })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const letterRef = useRef(letter)
+  letterRef.current = letter
+  // A rewrite brings a new letter from the server.
+  useEffect(() => setLetter(walkthrough.letter!), [walkthrough.letter])
+
+  const run = async (fn: () => Promise<Walkthrough>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      onChanged(await fn())
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const edit = (patch: WalkthroughLetterEdit) => setLetter((l) => ({ ...l, ...patch }))
+  const save = (patch: WalkthroughLetterEdit) => void saveWalkthroughLetter(walkthrough.id, patch).catch((e: Error) => setError(e.message))
+  const saveAll = () => {
+    const { summary, strengths, improvements, closing } = letterRef.current
+    return saveWalkthroughLetter(walkthrough.id, { summary, strengths, improvements, closing })
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="rounded-xl border border-dashed border-hairline px-4 py-3 text-sm text-ink-soft">
+        Draft. Only you can see it until you send it. Change any part of the letter; it saves as you go.
+      </p>
+      {!walkthrough.teacherId && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-gold/50 bg-gold-tint/30 p-5">
+          <p className="text-sm text-ink">
+            <b>{walkthrough.teacherName}</b> isn&rsquo;t linked to a Wivoza account. Choose them from your school to send the letter.
+          </p>
+          <TeacherBox value={teacher} onChange={setTeacher} />
+          <div>
+            <button type="button" disabled={busy || !teacher.id} className={btnSecondary} onClick={() => run(() => updateWalkthrough(walkthrough.id, { teacherId: teacher.id }))}>
+              Link teacher
+            </button>
+          </div>
+        </section>
+      )}
+
+      <article className="overflow-hidden rounded-2xl border border-hairline bg-white">
+        <LetterHeader walkthrough={walkthrough} />
+        <div className="flex flex-col gap-5 px-6 py-6 text-[15px] text-ink sm:px-8">
+          <p>Dear {walkthrough.greetingName},</p>
+          <Grow value={letter.summary} label="Summary" onChange={(summary) => edit({ summary })} onBlur={() => save({ summary: letterRef.current.summary })} />
+          <ListPart
+            title="What stood out"
+            items={letter.strengths}
+            max={6}
+            addLabel="Add a strength"
+            onChange={(strengths) => edit({ strengths })}
+            onSave={(strengths) => save({ strengths })}
+          />
+          <ListPart
+            title={letter.improvements.length > 1 ? 'Two things to try' : 'One thing to try'}
+            items={letter.improvements}
+            max={2}
+            addLabel="Add a next step"
+            onChange={(improvements) => edit({ improvements })}
+            onSave={(improvements) => save({ improvements })}
+          />
+          <Grow value={letter.closing} label="Closing" onChange={(closing) => edit({ closing })} onBlur={() => save({ closing: letterRef.current.closing })} />
+          <p>
+            Best,
+            <br />
+            {walkthrough.supervisorName}
+          </p>
+        </div>
+      </article>
+
+      <NotesBox
+        walkthrough={walkthrough}
+        onRewrite={async (notes) => {
+          if (!window.confirm('Save your notes and write the letter again? Your edits to the letter will be replaced.')) return
+          await run(async () => {
+            await updateWalkthrough(walkthrough.id, { notes })
+            return regenerateWalkthrough(walkthrough.id)
+          })
+        }}
+      />
+
+      {error && <p className="text-sm text-terracotta-600">{error}</p>}
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          disabled={busy || !walkthrough.teacherId || !letter.summary.trim()}
+          className={btnPrimary}
+          onClick={async () => {
+            if (!window.confirm(`Send this letter to ${walkthrough.teacherName}? It can't be changed after sending.`)) return
+            await saveAll().catch(() => null)
+            await run(() => sendWalkthrough(walkthrough.id))
+          }}
+        >
+          Send to {walkthrough.teacherName}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className={btnSecondary}
+          onClick={() => {
+            if (window.confirm('Write the letter again from your notes? Your edits will be replaced.')) void run(() => regenerateWalkthrough(walkthrough.id))
+          }}
+        >
+          Write it again
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className="rounded-xl px-4 py-2.5 text-sm font-semibold text-terracotta-600 hover:underline"
+          onClick={async () => {
+            if (!window.confirm('Delete this draft? This can’t be undone.')) return
+            await deleteWalkthrough(walkthrough.id).catch(() => null)
+            onDeleted()
+          }}
+        >
+          Delete draft
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/// A textarea that looks like the letter's own paragraph and grows with it.
+function Grow({ value, label, onChange, onBlur }: { value: string; label: string; onChange: (v: string) => void; onBlur: () => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight + 2}px`
+  }, [value])
+  return (
+    <textarea
+      ref={ref}
+      aria-label={label}
+      value={value}
+      rows={2}
+      maxLength={1500}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
+      className="w-full resize-none rounded-lg border border-transparent bg-cream/30 px-3 py-2 leading-relaxed text-ink hover:border-hairline focus:border-forest focus:bg-white focus:outline-none"
+    />
+  )
+}
+
+function ListPart({
+  title,
+  items,
+  max,
+  addLabel,
+  onChange,
+  onSave,
+}: {
+  title: string
+  items: string[]
+  max: number
+  addLabel: string
+  onChange: (items: string[]) => void
+  onSave: (items: string[]) => void
+}) {
+  const latest = useRef(items)
+  latest.current = items
+  return (
+    <div>
+      <p className="font-semibold text-forest">{title}</p>
+      <div className="mt-2 flex flex-col gap-2">
+        {items.map((s, i) => (
+          <div key={i} className="flex items-start gap-2">
+            <span className="mt-2.5 text-forest">•</span>
+            <div className="flex-1">
+              <Grow value={s} label={`${title} ${i + 1}`} onChange={(v) => onChange(items.map((x, j) => (j === i ? v : x)))} onBlur={() => onSave(latest.current.filter((x) => x.trim()))} />
+            </div>
+            <button
+              type="button"
+              aria-label={`Remove ${title.toLowerCase()} ${i + 1}`}
+              className="mt-1.5 rounded-lg px-2 py-1 text-sm text-ink-soft hover:bg-terracotta/10 hover:text-terracotta-600"
+              onClick={() => {
+                const next = items.filter((_, j) => j !== i)
+                onChange(next)
+                onSave(next)
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+        {items.length < max && (
+          <button type="button" className="w-fit rounded-lg px-2 py-1 text-sm font-semibold text-forest hover:bg-mint-tint/50" onClick={() => onChange([...items, ''])}>
+            + {addLabel}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -145,6 +145,14 @@ export type RubricEvidenceItem = {
 
 export type RubricLevel = 1 | 2 | 3 | 4
 
+// Since 2026-12-03 every Danielson level leans to the teacher's strengths
+// (the user's call): 3 by default when a component is present, lower only
+// on something specific that can be cited. Shared by the Self Evaluation,
+// the Observation and the lesson plan readings. The fail-closed rule stays:
+// no evidence is still not_enough, and 4 still needs students carrying it.
+export const LEAN_POSITIVE_RULE =
+  "- Lean toward the teacher's strengths. When a component is present and nothing you cite works against it, give 3. Go lower only on something specific you can cite: 2 when it shows the component clearly uneven or missing where it was needed, 1 only when it shows something working against the component. When torn between two levels, give the higher one.\n- In what you write about each component, start with what went well, then anything that held the level back."
+
 export const RUBRIC_LEVEL_NAMES: Record<RubricLevel, string> = {
   1: 'Emerging',
   2: 'Worth Revisiting',
@@ -363,6 +371,7 @@ The teacher asked for a level on each component, on the framework's four-level s
 4 ${RUBRIC_LEVEL_NAMES[4]}: everything in 3, and students themselves carry part of it (for example, students build on or question each other's ideas, ask their own questions, or help set or check the work). Only give 4 when a cited student moment shows students doing this.
 Rules for the level:
 - Ground it only in the cited moments and the counts below. Do not reward or penalize what audio cannot show.
+${LEAN_POSITIVE_RULE}
 - If you cite no moment for a component, or what was heard is too thin to judge, the level is not_enough. That is better than a guess.
 - Give the level only inside <level>. In <summary> and <next_step>, never name a level or any level word (emerging, needs support, unclear evidence, worth revisiting, meeting expectations, exceeding expectations, unsatisfactory, basic, proficient, distinguished, effective); the level is shown to the teacher separately. The summary says what was heard that placed it there.
 

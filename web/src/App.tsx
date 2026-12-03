@@ -27,6 +27,8 @@ const ObserverPages = lazy(() => import('./pages/observations/ObserverPages'))
 const ReceivedObservations = lazy(() => import('./pages/observations/ReceivedObservations'))
 const PlanReviewPages = lazy(() => import('./pages/planReviews/PlanReviewPages'))
 const ReceivedPlanReview = lazy(() => import('./pages/planReviews/ReceivedPlanReview'))
+const WalkthroughPages = lazy(() => import('./pages/walkthroughs/WalkthroughPages'))
+const ReceivedWalkthrough = lazy(() => import('./pages/walkthroughs/ReceivedWalkthrough'))
 const LessonPlanning = lazy(() => import('./pages/LessonPlanning'))
 const AssignmentCoachExport = lazy(() => import('./pages/AssignmentCoachExport'))
 const LessonPlanExport = lazy(() => import('./pages/LessonPlanExport'))
@@ -294,6 +296,7 @@ export default function App() {
               <Route path="observations" element={<ReceivedObservations />} />
               <Route path="observations/:id" element={<ReceivedObservations />} />
               <Route path="plan-reviews/:id" element={<ReceivedPlanReview />} />
+              <Route path="walkthroughs/:id" element={<ReceivedWalkthrough />} />
               <Route path="lesson-planning" element={teacherOnly(<LessonPlanning />)} />
               {/* Assignment Coach is a chip inside Planning Coach now. The
                   route stays as a redirect: it is in the guide, in Home's cards
@@ -326,6 +329,15 @@ export default function App() {
               <Route
                 path="admin/lesson-plan-reviews/:id"
                 element={canSupervise(user) ? <PlanReviewPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+              />
+              {/* Walkthroughs: supervisors and principals (routes/walkthroughs.ts). */}
+              <Route
+                path="admin/walkthroughs"
+                element={canSupervise(user) ? <WalkthroughPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+              />
+              <Route
+                path="admin/walkthroughs/:id"
+                element={canSupervise(user) ? <WalkthroughPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               {/* Observations: also only for supervisors (routes/observations.ts). */}
               <Route

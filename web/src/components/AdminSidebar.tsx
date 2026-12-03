@@ -16,6 +16,7 @@ import {
   ShieldIcon,
   TargetIcon,
   UserIcon,
+  MailIcon,
   MicIcon,
 } from './icons'
 
@@ -41,6 +42,7 @@ const ICON: Record<AdminPage, IconComponent> = {
   evaluations: ClipboardIcon,
   observations: MicIcon,
   planReviews: LessonPlanIcon,
+  walkthroughs: MailIcon,
   supervisorAssignments: UserIcon,
 }
 
@@ -267,7 +269,11 @@ const SUPERVISOR_GROUPS_ALL: { heading: string; links: SupervisorLink[] }[] = [
   },
   {
     heading: 'Observe',
-    links: [{ to: '/admin/observations', label: 'Observations', icon: MicIcon, active: (p) => p.startsWith('/admin/observations') }],
+    links: [
+      { to: '/admin/observations', label: 'Observations', icon: MicIcon, active: (p) => p.startsWith('/admin/observations') },
+      // A short visit, written up as a letter to the teacher.
+      { to: '/admin/walkthroughs', label: 'Walkthroughs', icon: MailIcon, active: (p) => p.startsWith('/admin/walkthroughs') },
+    ],
   },
   {
     heading: 'Review',
