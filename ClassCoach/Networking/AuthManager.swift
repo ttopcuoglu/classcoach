@@ -115,7 +115,16 @@ final class AuthManager: ObservableObject {
     /// rest of the app (e.g. the tab bar's signed-in state) reflects the
     /// change immediately, without a redundant `/auth/me` round-trip.
     func setCurrentUser(_ user: User) {
-        currentUser = user
+        // /api/profile leaves out the supervisor fields. Taking its reply as
+        // it is made a supervisor briefly look like a teacher, which swapped
+        // the whole tab bar out and back: opening You landed on Observe.
+        // Keep what /me said until /me says otherwise.
+        var merged = user
+        merged.supervisesCount = user.supervisesCount ?? currentUser?.supervisesCount
+        merged.observationsReceived = user.observationsReceived ?? currentUser?.observationsReceived
+        merged.planReviewsReceived = user.planReviewsReceived ?? currentUser?.planReviewsReceived
+        merged.alsoTeaches = user.alsoTeaches ?? currentUser?.alsoTeaches
+        currentUser = merged
         // /api/profile doesn't send the supervisor counts either.
         Task { await refreshUser() }
     }
