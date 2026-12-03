@@ -84,7 +84,14 @@ final class WatchRecordingReceiver: NSObject {
 
     private func deliver(_ item: InboxItem) async throws {
         let transfer = item.transfer
-        if transfer.kind == .observation {
+        // The watch picks lesson or observation from the role it last heard,
+        // which can be out of date: on 2026-12-03 a principal's 27-minute
+        // observation arrived marked as a lesson from before principals got
+        // the supervisor pages, and sat in a Lesson Debrief the account has no
+        // screen for. What the signed-in account can use decides instead: a
+        // lesson arriving in a supervisor-only account becomes an observation.
+        let supervisorOnly = AuthManager.shared.currentUser?.isSupervisorOnly ?? (role == .supervisor)
+        if transfer.kind == .observation || supervisorOnly {
             do {
                 try await deliverObservation(item)
                 return
