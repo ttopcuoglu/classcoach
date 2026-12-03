@@ -41,7 +41,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   // A supervisor's reviews of teachers' lesson plans (pages/planReviews/).
   { page: 'planReviews', slug: 'lesson-plan-reviews', label: 'Lesson Plans', group: 'instruction' },
   // A short visit written up as a letter to the teacher (pages/walkthroughs/).
-  { page: 'walkthroughs', slug: 'walkthroughs', label: 'Walkthroughs', group: 'instruction' },
+  { page: 'walkthroughs', slug: 'walkthroughs', label: 'Walkthrough Notes', group: 'instruction' },
   { page: 'engagement', slug: 'usage', label: 'Usage & Engagement', group: 'insights' },
   { page: 'insights', slug: 'insights', label: 'Coaching Insights', group: 'insights' },
   { page: 'professionalLearning', slug: 'professional-learning', label: 'Professional Learning', group: 'insights' },

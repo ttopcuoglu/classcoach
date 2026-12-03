@@ -80,7 +80,7 @@ walkthroughsRouter.get('/received/:id', async (req, res) => {
     include: { supervisor: { select: { name: true, email: true } } },
   })
   if (!w || !w.letter) {
-    res.status(404).json({ error: 'Walkthrough not found.' })
+    res.status(404).json({ error: 'Walkthrough note not found.' })
     return
   }
   const { notes: _notes, failureReason: _f, ...rest } = w
@@ -174,12 +174,12 @@ walkthroughsRouter.post('/from-observation/:observationId', async (req, res) => 
   }
   const { o, notes } = found
   if (notes.length < WALKTHROUGH_NOTES_MIN) {
-    res.status(400).json({ error: 'Add notes or answer the questions first: the letter is written from them.' })
+    res.status(400).json({ error: 'Add notes or answer the questions first: the note is written from them.' })
     return
   }
   const existing = await prisma.walkthrough.findUnique({ where: { observationId: o.id } })
   if (existing && (existing.supervisorId !== me.id || existing.sentAt)) {
-    res.status(400).json({ error: 'This walkthrough was already sent.' })
+    res.status(400).json({ error: 'This walkthrough note was already sent.' })
     return
   }
   const data = {
@@ -204,7 +204,7 @@ walkthroughsRouter.get('/:id', async (req, res) => {
   if (!me) return
   const w = await mine(String(req.params.id), me.id)
   if (!w) {
-    res.status(404).json({ error: 'Walkthrough not found.' })
+    res.status(404).json({ error: 'Walkthrough note not found.' })
     return
   }
   res.json(out(w))
@@ -217,7 +217,7 @@ walkthroughsRouter.patch('/:id', async (req, res) => {
   if (!me) return
   const w = await mine(String(req.params.id), me.id)
   if (!w || w.sentAt) {
-    res.status(w ? 400 : 404).json({ error: w ? 'This walkthrough was already sent.' : 'Walkthrough not found.' })
+    res.status(w ? 400 : 404).json({ error: w ? 'This walkthrough note was already sent.' : 'Walkthrough note not found.' })
     return
   }
   const body = req.body ?? {}
@@ -261,7 +261,7 @@ walkthroughsRouter.put('/:id/letter', async (req, res) => {
   const w = await mine(String(req.params.id), me.id)
   const letter = w?.letter as WalkthroughLetter | null
   if (!w || !letter || w.status !== 'draft') {
-    res.status(w ? 400 : 404).json({ error: w ? 'Only a draft can be changed.' : 'Walkthrough not found.' })
+    res.status(w ? 400 : 404).json({ error: w ? 'Only a draft can be changed.' : 'Walkthrough note not found.' })
     return
   }
   await prisma.walkthrough.update({ where: { id: w.id }, data: { letter: applyLetterEdits(letter, req.body ?? {}) } })
@@ -278,7 +278,7 @@ walkthroughsRouter.post('/:id/revise', async (req, res) => {
   const w = await mine(String(req.params.id), me.id)
   const stored = w?.letter as WalkthroughLetter | null
   if (!w || !stored || w.status !== 'draft') {
-    res.status(w ? 400 : 404).json({ error: w ? 'Only a draft can be changed.' : 'Walkthrough not found.' })
+    res.status(w ? 400 : 404).json({ error: w ? 'Only a draft can be changed.' : 'Walkthrough note not found.' })
     return
   }
   const ask = text(req.body?.request, WALKTHROUGH_REQUEST_MAX)
@@ -309,7 +309,7 @@ walkthroughsRouter.post('/:id/revise', async (req, res) => {
     })
     const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), { strengths: 6, improvements: 2 })
     if (!letter) {
-      res.status(502).json({ error: 'Wivoza couldn’t make that change. Your letter is unchanged; try saying it another way.' })
+      res.status(502).json({ error: 'Wivoza couldn’t make that change. Your note is unchanged; try saying it another way.' })
       return
     }
     const saved = await prisma.walkthrough.updateMany({ where: { id: w.id, status: 'draft' }, data: { letter } })
@@ -319,9 +319,9 @@ walkthroughsRouter.post('/:id/revise', async (req, res) => {
     }
     res.json(out((await mine(w.id, me.id))!))
   } catch (error) {
-    const failure = classifyModelError(error, 'Could not change the letter')
+    const failure = classifyModelError(error, 'Could not change the note')
     logModelFailure('[walkthroughs] revise failed:', failure, error)
-    res.status(502).json({ error: `${failure.message} Your letter is unchanged.` })
+    res.status(502).json({ error: `${failure.message} Your note is unchanged.` })
   }
 })
 
@@ -332,7 +332,7 @@ walkthroughsRouter.post('/:id/generate', async (req, res) => {
   if (!me) return
   const w = await mine(String(req.params.id), me.id)
   if (!w || w.sentAt || !['draft', 'failed'].includes(w.status)) {
-    res.status(w ? 400 : 404).json({ error: w ? 'This letter can’t be written again now.' : 'Walkthrough not found.' })
+    res.status(w ? 400 : 404).json({ error: w ? 'This note can’t be written again now.' : 'Walkthrough note not found.' })
     return
   }
   await prisma.walkthrough.update({ where: { id: w.id }, data: { status: 'generating', failureReason: null } })
@@ -345,7 +345,7 @@ walkthroughsRouter.post('/:id/send', async (req, res) => {
   if (!me) return
   const w = await mine(String(req.params.id), me.id)
   if (!w || w.status !== 'draft' || !w.letter) {
-    res.status(w ? 400 : 404).json({ error: w ? 'Only a finished draft can be sent.' : 'Walkthrough not found.' })
+    res.status(w ? 400 : 404).json({ error: w ? 'Only a finished draft can be sent.' : 'Walkthrough note not found.' })
     return
   }
   if (!w.teacherId || !(await schoolTeacher(w.teacherId, me))) {
@@ -363,7 +363,7 @@ walkthroughsRouter.delete('/:id', async (req, res) => {
   if (!me) return
   const w = await mine(String(req.params.id), me.id)
   if (!w) {
-    res.status(404).json({ error: 'Walkthrough not found.' })
+    res.status(404).json({ error: 'Walkthrough note not found.' })
     return
   }
   await prisma.walkthrough.delete({ where: { id: w.id } })
@@ -394,13 +394,13 @@ export async function writeLetter(id: string): Promise<void> {
     const resp = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 1500, system, messages: [{ role: 'user', content: 'Write the letter now.' }] })
     const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'))
     if (!letter) {
-      await fail('Could not write the letter. Please try again.')
+      await fail('Could not write the note. Please try again.')
       return
     }
     // Only if nobody sent or deleted it meanwhile.
     await prisma.walkthrough.updateMany({ where: { id, status: 'generating' }, data: { status: 'draft', letter } })
   } catch (error) {
-    const failure = classifyModelError(error, 'Could not write the letter')
+    const failure = classifyModelError(error, 'Could not write the note')
     logModelFailure('[walkthroughs] letter failed:', failure, error)
     await fail(failure.message).catch(() => null)
   }

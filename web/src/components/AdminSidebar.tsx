@@ -272,7 +272,7 @@ const SUPERVISOR_GROUPS_ALL: { heading: string; links: SupervisorLink[] }[] = [
     links: [
       { to: '/admin/observations', label: 'Observations', icon: MicIcon, active: (p) => p.startsWith('/admin/observations') },
       // A short visit, written up as a letter to the teacher.
-      { to: '/admin/walkthroughs', label: 'Walkthroughs', icon: MailIcon, active: (p) => p.startsWith('/admin/walkthroughs') },
+      { to: '/admin/walkthroughs', label: 'Walkthrough Notes', icon: MailIcon, active: (p) => p.startsWith('/admin/walkthroughs') },
     ],
   },
   {

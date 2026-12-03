@@ -80,18 +80,18 @@ function WalkthroughList() {
   return (
     <Shell>
       <PageHeader
-        crumb="Walkthroughs"
-        title="Walkthroughs"
-        blurb="A short visit, written up as a letter to the teacher. Write down what you saw; Wivoza drafts the letter, and you edit it and send it."
+        crumb="Walkthrough Notes"
+        title="Walkthrough Notes"
+        blurb="A short note to the teacher after a visit, ideally the same day, so they don’t wait for the meeting. Write down what you saw; Wivoza drafts the note, and you edit it and send it."
         aside={
           <Link to="/admin/walkthroughs/new" className={btnPrimary}>
-            New Walkthrough
+            New Walkthrough Note
           </Link>
         }
       />
       {error && <p className="text-sm text-terracotta-600">{error}</p>}
       {!rows && !error && <p className="text-sm text-ink-soft">Loading...</p>}
-      {rows && rows.length === 0 && <div className="rounded-2xl border border-dashed border-hairline p-6 text-sm text-ink-soft">No walkthroughs yet.</div>}
+      {rows && rows.length === 0 && <div className="rounded-2xl border border-dashed border-hairline p-6 text-sm text-ink-soft">No walkthrough notes yet.</div>}
       {rows && rows.length > 0 && (
         <section className="overflow-hidden rounded-2xl border border-hairline bg-white">
           {rows.map((r) => (
@@ -109,12 +109,12 @@ function WalkthroughList() {
               </Link>
               <button
                 type="button"
-                aria-label={`Delete the walkthrough for ${r.teacherName}`}
+                aria-label={`Delete the walkthrough note for ${r.teacherName}`}
                 className="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-terracotta-600 hover:bg-terracotta/10"
                 onClick={async () => {
                   const ask = r.sentAt
-                    ? `Delete the walkthrough sent to ${r.teacherName}? It will also disappear from their page. This can’t be undone.`
-                    : `Delete the walkthrough for ${r.teacherName}? This can’t be undone.`
+                    ? `Delete the walkthrough note sent to ${r.teacherName}? It will also disappear from their page. This can’t be undone.`
+                    : `Delete the walkthrough note for ${r.teacherName}? This can’t be undone.`
                   if (!window.confirm(ask)) return
                   try {
                     await deleteWalkthrough(r.id)
@@ -150,7 +150,7 @@ function NewWalkthrough() {
 
   return (
     <Shell back>
-      <PageHeader crumb="Walkthroughs" title="New Walkthrough" blurb="Who you visited and what you saw. Wivoza turns your notes into a letter you can edit before sending." />
+      <PageHeader crumb="Walkthrough Notes" title="New Walkthrough Note" blurb="Who you visited and what you saw. Wivoza turns what you jotted down into a note you can edit before sending." />
       <section className="flex flex-col gap-5 rounded-2xl border border-hairline bg-white p-6">
         <label className="flex flex-col gap-1.5 text-sm font-semibold text-forest">
           Teacher
@@ -190,7 +190,7 @@ function NewWalkthrough() {
         <label className="flex flex-col gap-1.5 text-sm font-semibold text-forest">
           What you saw
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={8} maxLength={6000} placeholder={NOTES_PLACEHOLDER} className={input} />
-          <span className="text-xs font-normal text-ink-soft">Only you see these notes. The teacher receives the letter.</span>
+          <span className="text-xs font-normal text-ink-soft">Only you see these. The teacher receives the note.</span>
         </label>
         {error && <p className="text-sm text-terracotta-600">{error}</p>}
         <div className="flex flex-wrap items-center gap-3">
@@ -217,7 +217,7 @@ function NewWalkthrough() {
               }
             }}
           >
-            {busy ? 'Starting...' : 'Write the letter'}
+            {busy ? 'Starting...' : 'Write the note'}
           </button>
           {!teacher.name.trim() ? (
             <span className="text-sm text-ink-soft">Add the teacher first.</span>
@@ -261,14 +261,14 @@ function WalkthroughFlow({ id }: { id: string }) {
       </Shell>
     )
   }
-  const header = <PageHeader crumb="Walkthroughs" title={w.teacherName} blurb={[w.lessonTitle, w.gradeLevel ? `Grade ${w.gradeLevel}` : null, walkthroughWhen(w)].filter(Boolean).join(' · ')} />
+  const header = <PageHeader crumb="Walkthrough Notes" title={w.teacherName} blurb={[w.lessonTitle, w.gradeLevel ? `Grade ${w.gradeLevel}` : null, walkthroughWhen(w)].filter(Boolean).join(' · ')} />
 
   if (writing) {
     return (
       <Shell back>
         {header}
         <section className="rounded-2xl border border-hairline bg-white p-6">
-          <p className="font-heading text-lg font-bold text-forest">Writing the letter...</p>
+          <p className="font-heading text-lg font-bold text-forest">Writing the note...</p>
           <p className="mt-1 text-sm text-ink-soft">This usually takes a few seconds.</p>
         </section>
       </Shell>
@@ -279,7 +279,7 @@ function WalkthroughFlow({ id }: { id: string }) {
       <Shell back>
         {header}
         <section className="rounded-2xl border border-terracotta/30 bg-white p-6">
-          <p className="font-heading text-lg font-bold text-forest">The letter couldn&rsquo;t be written</p>
+          <p className="font-heading text-lg font-bold text-forest">The note couldn&rsquo;t be written</p>
           <p className="mt-1 text-sm text-ink-soft">{w.failureReason ?? 'Something went wrong.'} Your notes are saved.</p>
           <button type="button" className={`${btnPrimary} mt-4`} onClick={() => regenerateWalkthrough(w.id).then(setW).catch((e: Error) => setError(e.message))}>
             Try again
@@ -320,7 +320,7 @@ function NotesBox({ walkthrough, onRewrite }: { walkthrough: Walkthrough; onRewr
   return (
     <details className="rounded-2xl border border-hairline bg-white p-5" open={editing || undefined}>
       <summary className="cursor-pointer text-sm font-semibold text-forest">
-        {fromObservation ? 'What the letter was written from: your observation (only you see this)' : 'Your notes from the visit (only you see these)'}
+        {fromObservation ? 'What the note was written from: your observation (only you see this)' : 'What you saw on the visit (only you see this)'}
       </summary>
       {editing ? (
         <div className="mt-3 flex flex-col gap-3">
@@ -337,7 +337,7 @@ function NotesBox({ walkthrough, onRewrite }: { walkthrough: Walkthrough; onRewr
                 setEditing(false)
               }}
             >
-              Save and write the letter again
+              Save and write the note again
             </button>
             <button type="button" className={btnSecondary} onClick={() => (setNotes(walkthrough.notes ?? ''), setEditing(false))}>
               Cancel
@@ -400,12 +400,12 @@ function DraftEditor({
   return (
     <div className="flex flex-col gap-6">
       <p className="rounded-xl border border-dashed border-hairline px-4 py-3 text-sm text-ink-soft">
-        Draft. Only you can see it until you send it. Change any part of the letter; it saves as you go.
+        Draft. Only you can see it until you send it. Change any part of the note; it saves as you go.
       </p>
       {!walkthrough.teacherId && (
         <section className="flex flex-col gap-3 rounded-2xl border border-gold/50 bg-gold-tint/30 p-5">
           <p className="text-sm text-ink">
-            <b>{walkthrough.teacherName}</b> isn&rsquo;t linked to a Wivoza account. Choose them from your school to send the letter.
+            <b>{walkthrough.teacherName}</b> isn&rsquo;t linked to a Wivoza account. Choose them from your school to send the note.
           </p>
           <TeacherBox value={teacher} onChange={setTeacher} />
           <div>
@@ -458,7 +458,7 @@ function DraftEditor({
       <NotesBox
         walkthrough={walkthrough}
         onRewrite={rewrite ? undefined : async (notes) => {
-          if (!window.confirm('Save your notes and write the letter again? Your edits to the letter will be replaced.')) return
+          if (!window.confirm('Save what you saw and write the note again? Your edits to the note will be replaced.')) return
           await run(async () => {
             await updateWalkthrough(walkthrough.id, { notes })
             return regenerateWalkthrough(walkthrough.id)
@@ -473,7 +473,7 @@ function DraftEditor({
           disabled={busy || !walkthrough.teacherId || !letter.summary.trim()}
           className={btnPrimary}
           onClick={async () => {
-            if (!window.confirm(`Send this letter to ${walkthrough.teacherName}? It can't be changed after sending.`)) return
+            if (!window.confirm(`Send this note to ${walkthrough.teacherName}? It can't be changed after sending.`)) return
             await saveAll().catch(() => null)
             await run(() => sendWalkthrough(walkthrough.id))
           }}
@@ -485,7 +485,7 @@ function DraftEditor({
           disabled={busy}
           className={btnSecondary}
           onClick={() => {
-            if (window.confirm(`Write the letter again from your ${rewrite ? 'observation' : 'notes'}? Your edits will be replaced.`)) void run(rewrite ?? (() => regenerateWalkthrough(walkthrough.id)))
+            if (window.confirm(`Write the note again from ${rewrite ? 'your observation' : 'what you saw'}? Your edits will be replaced.`)) void run(rewrite ?? (() => regenerateWalkthrough(walkthrough.id)))
           }}
         >
           Write it again
@@ -550,7 +550,7 @@ function AskWivoza({ walkthrough, current, onChanged }: { walkthrough: Walkthrou
       {error && <p className="text-sm text-terracotta-600">{error}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={busy || !ask.trim()} className={btnPrimary} onClick={() => void submit()}>
-          {busy ? 'Changing the letter...' : 'Make the change'}
+          {busy ? 'Changing the note...' : 'Make the change'}
         </button>
         {before && !busy && (
           <button
@@ -678,9 +678,9 @@ export function ObservationWalkthrough({ observationId, canWrite }: { observatio
   if (w === null) {
     return (
       <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-6">
-        <h2 className="font-heading text-lg font-bold text-forest">Walkthrough letter</h2>
+        <h2 className="font-heading text-lg font-bold text-forest">Walkthrough note</h2>
         <p className="text-sm text-ink-soft">
-          Turn this observation into a short letter to the teacher: a positive summary, mostly strengths, one thing to try, and a warm ending. Wivoza writes it from
+          Turn this observation into a short note to the teacher, ideally the same day: a positive summary, mostly strengths, one thing to try, and a warm ending. Wivoza writes it from
           your notes, your answers and the report; you edit it and send it.
         </p>
         {error && <p className="text-sm text-terracotta-600">{error}</p>}
@@ -701,7 +701,7 @@ export function ObservationWalkthrough({ observationId, canWrite }: { observatio
               }
             }}
           >
-            {busy ? 'Starting...' : 'Write the walkthrough letter'}
+            {busy ? 'Starting...' : 'Write the walkthrough note'}
           </button>
         </div>
         {!canWrite && <p className="text-xs text-ink-soft">Available once the observation report is ready.</p>}
@@ -711,7 +711,7 @@ export function ObservationWalkthrough({ observationId, canWrite }: { observatio
   if (writing) {
     return (
       <section className="rounded-2xl border border-hairline bg-white p-6">
-        <p className="font-heading text-lg font-bold text-forest">Writing the letter...</p>
+        <p className="font-heading text-lg font-bold text-forest">Writing the note...</p>
         <p className="mt-1 text-sm text-ink-soft">This usually takes a few seconds.</p>
       </section>
     )
@@ -719,7 +719,7 @@ export function ObservationWalkthrough({ observationId, canWrite }: { observatio
   if (w.status === 'failed') {
     return (
       <section className="rounded-2xl border border-terracotta/30 bg-white p-6">
-        <p className="font-heading text-lg font-bold text-forest">The letter couldn&rsquo;t be written</p>
+        <p className="font-heading text-lg font-bold text-forest">The note couldn&rsquo;t be written</p>
         <p className="mt-1 text-sm text-ink-soft">{w.failureReason ?? 'Something went wrong.'}</p>
         <button type="button" className={`${btnPrimary} mt-4`} onClick={() => write().then(setW).catch((e: Error) => setError(e.message))}>
           Try again

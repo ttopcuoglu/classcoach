@@ -397,7 +397,7 @@ function WithLessonTabs({ sessionId, walkthrough, children }: { sessionId: strin
       .catch(() => setLesson(null))
   }, [sessionId])
   if (!sessionId || !lesson) {
-    // No analyzed recording: the observation and its Walkthrough tab only.
+    // No analyzed recording: the observation and its Walkthrough Note tab only.
     return (
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap gap-2">
@@ -408,7 +408,7 @@ function WithLessonTabs({ sessionId, walkthrough, children }: { sessionId: strin
               onClick={() => setTab(key)}
               className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${tab === key ? 'bg-forest text-cream' : 'text-ink-soft hover:text-ink'}`}
             >
-              {key === 'observation' ? 'Observation' : 'Walkthrough'}
+              {key === 'observation' ? 'Observation' : 'Walkthrough Note'}
             </button>
           ))}
         </div>

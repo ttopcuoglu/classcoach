@@ -54,7 +54,7 @@ function List() {
   }, [])
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-8 sm:px-8">
-      <Header title="From my supervisor" blurb="Observations, walkthrough letters and lesson plan reviews that a supervisor sent you." />
+      <Header title="From my supervisor" blurb="Observations, walkthrough notes and lesson plan reviews that a supervisor sent you." />
       {error && <p className="text-sm text-terracotta-600">{error}</p>}
       {!rows && !error && <p className="text-sm text-ink-soft">Loading...</p>}
       {rows && rows.length === 0 && <div className="rounded-2xl border border-dashed border-hairline p-6 text-sm text-ink-soft">Nothing has been sent to you yet.</div>}
@@ -65,7 +65,7 @@ function List() {
               <div className="min-w-0">
                 <p className="font-semibold text-ink">{r.title}</p>
                 <p className="text-sm text-ink-soft">
-                  {r.kind === 'observation' ? 'Observation' : r.kind === 'walkthrough' ? 'Walkthrough' : 'Lesson plan review'} · from {r.by} · {new Date(r.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                  {r.kind === 'observation' ? 'Observation' : r.kind === 'walkthrough' ? 'Walkthrough Note' : 'Lesson plan review'} · from {r.by} · {new Date(r.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                 </p>
               </div>
               <span className="text-sm font-semibold text-forest">Open</span>

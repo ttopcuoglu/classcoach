@@ -2441,10 +2441,10 @@ function ReportPanel({
             observation
               ? [
                   { key: 'observation', label: observation.label },
-                  ...(observation.walkthrough ? [{ key: 'walkthrough' as const, label: 'Walkthrough' }] : []),
                   { key: 'summary', label: 'Summary' },
                   { key: 'insights', label: 'Insights' },
                   { key: 'specialist', label: 'Content Specialist' },
+                  ...(observation.walkthrough ? [{ key: 'walkthrough' as const, label: 'Walkthrough Note' }] : []),
                 ]
               : undefined
           }

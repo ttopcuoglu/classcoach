@@ -10,7 +10,10 @@ export function walkthroughWhen(w: Pick<Walkthrough, 'visitedAt'>): string {
 
 export function walkthroughSubject(w: Pick<Walkthrough, 'lessonTitle' | 'gradeLevel' | 'visitedAt'>): string {
   const lesson = [w.lessonTitle, w.gradeLevel ? `Grade ${w.gradeLevel}` : null].filter(Boolean).join(', ')
-  return `Walkthrough${lesson ? `: ${lesson}` : ''} (${new Date(w.visitedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`
+  const visited = new Date(w.visitedAt)
+  const today = visited.toDateString() === new Date().toDateString()
+  const when = today ? 'today’s visit' : `the visit on ${visited.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+  return `Notes from ${when}${lesson ? `: ${lesson}` : ''}`
 }
 
 export function WalkthroughLetterView({ walkthrough, letter }: { walkthrough: Walkthrough; letter: WalkthroughLetter }) {
@@ -119,7 +122,7 @@ export function CopyLetterButton({ walkthrough, letter }: { walkthrough: Walkthr
   return (
     <button
       type="button"
-      title="Copy the letter to paste into Word, Google Docs or an email"
+      title="Copy the note to paste into Word, Google Docs or an email"
       className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-white px-3 py-1.5 text-xs font-semibold text-forest hover:bg-cream"
       onClick={() =>
         copyLetter(letterForCopy(walkthrough, letter))
@@ -132,7 +135,7 @@ export function CopyLetterButton({ walkthrough, letter }: { walkthrough: Walkthr
         <rect x="9" y="9" width="13" height="13" rx="2" />
         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
       </svg>
-      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy letter'}
+      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy note'}
     </button>
   )
 }
