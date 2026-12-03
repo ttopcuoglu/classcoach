@@ -8,9 +8,15 @@ struct WivozaWatchApp: App {
         WatchSender.shared.activate()
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
             WatchRecordingView()
+        }
+        // Raising the wrist to look is a chance to send anything still waiting.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { WatchSender.shared.resendPending() }
         }
     }
 }

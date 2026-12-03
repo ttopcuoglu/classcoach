@@ -192,6 +192,15 @@ struct WatchRecordingView: View {
             Text(recorder.recordingKind == .observation ? "Recording the observation" : "Recording your lesson")
         } else if !sender.companionInstalled {
             Text(sender.role == .teacher ? "Install Wivoza on your iPhone to send lessons." : "Install Wivoza on your iPhone to send recordings.")
+        } else if sender.pendingCount > 0 && sender.sendTrouble {
+            // Instead of "Sending…" forever: what is wrong, and a way to act.
+            VStack(spacing: 6) {
+                Text(sender.pendingCount == 1
+                     ? "1 recording not sent yet. Open Wivoza on your iPhone and keep it nearby."
+                     : "\(sender.pendingCount) recordings not sent yet. Open Wivoza on your iPhone and keep it nearby.")
+                Button("Retry") { sender.retryNow() }
+                    .tint(accent)
+            }
         } else if sender.pendingCount > 0 {
             if sender.role == .teacher {
                 Text(sender.pendingCount == 1
