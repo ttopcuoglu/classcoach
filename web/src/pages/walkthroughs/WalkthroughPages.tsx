@@ -420,7 +420,7 @@ function DraftEditor({
         <LetterHeader walkthrough={walkthrough} letter={letter} />
         <div className="flex flex-col gap-5 px-6 py-6 text-[15px] text-ink sm:px-8">
           <p>Dear {walkthrough.greetingName},</p>
-          <Grow value={letter.summary} label="Summary" onChange={(summary) => edit({ summary })} onBlur={() => save({ summary: letterRef.current.summary })} />
+          <Grow value={letter.summary} label="Introduction" onChange={(summary) => edit({ summary })} onBlur={() => save({ summary: letterRef.current.summary })} />
           <ListPart
             title="What stood out"
             items={letter.strengths}
@@ -437,7 +437,7 @@ function DraftEditor({
             onChange={(improvements) => edit({ improvements })}
             onSave={(improvements) => save({ improvements })}
           />
-          <Grow value={letter.closing} label="Closing" onChange={(closing) => edit({ closing })} onBlur={() => save({ closing: letterRef.current.closing })} />
+          <Grow value={letter.closing} label="Conclusion" onChange={(closing) => edit({ closing })} onBlur={() => save({ closing: letterRef.current.closing })} />
           <p>
             Best,
             <br />

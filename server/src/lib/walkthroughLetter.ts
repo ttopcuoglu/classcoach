@@ -1,6 +1,7 @@
 // A walkthrough write-up (2026-12-03): a short classroom visit, written as a
-// letter from the supervisor to the teacher. The user's format: a positive
-// summary, mostly strengths, one (at most two) improvements, a good ending.
+// letter from the supervisor to the teacher. The user's format: an
+// introduction paragraph (positive), mostly strengths, one (at most two)
+// improvements, a conclusion paragraph. (Stored as summary and closing.)
 // Built only from what the supervisor wrote down; the supervisor edits every
 // part before sending.
 
@@ -47,10 +48,10 @@ How to write it:
 - No greeting and no sign-off: those are added for you. No Danielson levels or level words.
 
 Write, in this order:
-<summary>2-3 sentences (60 words at most): a positive overview of the visit.</summary>
+<summary>The introduction: one paragraph of 3-4 sentences (90 words at most). Thank the teacher for having you, say what you came in on (the lesson or the part of class you saw), and give your positive overall impression of the visit.</summary>
 <strength>one specific strength (40 words at most)</strength> (2 to 4 of these)
 <improvement>one next step to try (40 words at most)</improvement> (1, or 2 at most)
-<closing>1-2 sentences (40 words at most): a warm, encouraging ending.</closing>
+<closing>The conclusion: one paragraph of 3-4 sentences (80 words at most). Pull the visit together: what the strengths add up to for students, how the next step builds on them, and a warm, encouraging ending (for example, that you look forward to talking more or to seeing it next time). Don't repeat the strengths word for word.</closing>
 
 Plain text only, no markdown.
 ${input.sharedRules}`
@@ -91,7 +92,7 @@ ${letterAsTags(input.letter)}
 How to edit it:
 - Make the change ${input.supervisorName} asks for, and only that. Keep every other part word for word.
 - Facts come from the notes above or from what ${input.supervisorName} tells you they saw. Never invent a moment, a number or a detail.
-- Keep the letter's shape: a summary, strengths (at most 6), things to try (at most 2), a closing. If asked to remove all things to try, leave none.
+- Keep the letter's shape: an introduction paragraph (<summary>), strengths (at most 6), things to try (at most 2), a conclusion paragraph (<closing>). If asked to remove all things to try, leave none.
 - Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels.
 - If the request isn't about this letter, return the letter unchanged.
 
