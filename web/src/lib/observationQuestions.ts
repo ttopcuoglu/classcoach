@@ -3,6 +3,8 @@
 // server/src/lib/observationReport.ts OBSERVATION_QUESTIONS — the server only
 // accepts these ids and option keys. Classroom management speaks to 2c and 2d.
 
+import type { ObservationRubric } from './api'
+
 export type ObservationQuestion = { id: string; codes: string[]; title: string; text: string; options: { key: string; label: string }[] }
 
 const NOT_OBSERVED = { key: 'not_observed', label: 'Not observed' }
@@ -67,3 +69,28 @@ export const NOTE_PROMPTS: { code: string; label: string; placeholder: string }[
   { code: '3b', label: 'Pair and group discussion', placeholder: 'Were pairs or groups discussing the content? How many?' },
   { code: '3e', label: 'Help for students who struggled or finished early', placeholder: 'What happened when students got stuck or finished early?' },
 ]
+
+// ---- a school's own rubric (2026-12-06) ----
+// An observation that started under its school's rubric asks that rubric's
+// questions and tags notes with its items instead of the Danielson ones.
+
+/// The questions this observation asks.
+export function questionsFor(rubric: ObservationRubric | null | undefined): ObservationQuestion[] {
+  return rubric ? rubric.questions : OBSERVATION_QUESTIONS
+}
+
+/// What a note can be tagged with on this observation.
+export function noteTagsFor(rubric: ObservationRubric | null | undefined): { code: string; label: string }[] {
+  return rubric ? rubric.components.filter((c) => c.observable).map((c) => ({ code: c.code, label: `${c.code} ${c.name}` })) : NOTE_TAGS
+}
+
+/// Note starters for what the questions don't ask: on a school's rubric, its
+/// observable items no question speaks to (the first four).
+export function notePromptsFor(rubric: ObservationRubric | null | undefined): { code: string; label: string; placeholder: string }[] {
+  if (!rubric) return NOTE_PROMPTS
+  const asked = new Set(rubric.questions.flatMap((q) => q.codes))
+  return rubric.components
+    .filter((c) => c.observable && !asked.has(c.code))
+    .slice(0, 4)
+    .map((c) => ({ code: c.code, label: c.name, placeholder: c.description || `What did you see of ${c.name.toLowerCase()}?` }))
+}

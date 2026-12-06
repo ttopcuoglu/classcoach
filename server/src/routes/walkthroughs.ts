@@ -12,7 +12,8 @@ import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
 import { prisma } from '../lib/prisma.ts'
 import { maskStudentNames } from '../lib/studentNames.ts'
 import { checkAndLogUsage } from '../lib/usageLimit.ts'
-import { OBSERVATION_QUESTIONS, readAnswers, readNotes, type ObservationReport } from '../lib/observationReport.ts'
+import { noteCodes, observationQuestions, readAnswers, readNotes, type ObservationReport } from '../lib/observationReport.ts'
+import type { ObservationRubric } from '../lib/schoolRubric.ts'
 import {
   applyLetterEdits,
   buildWalkthroughPrompt,
@@ -137,11 +138,13 @@ walkthroughsRouter.post('/', async (req, res) => {
 async function observationFor(observationId: string, observerId: string) {
   const o = await prisma.observation.findFirst({ where: { id: observationId, observerId } })
   if (!o) return null
-  const answers = readAnswers(o.answers)
+  const rubric = (o.rubric as ObservationRubric | null) ?? null
+  const questions = observationQuestions(rubric)
+  const answers = readAnswers(o.answers, questions)
   const report = o.report as ObservationReport | null
   const notes = observationAsNotes({
-    notes: readNotes(o.notes),
-    answers: OBSERVATION_QUESTIONS.flatMap((q) => {
+    notes: readNotes(o.notes, noteCodes(rubric)),
+    answers: questions.flatMap((q) => {
       const opt = q.options.find((x) => x.key === answers[q.id])
       return opt && !opt.noEvidence ? [{ question: q.title, answer: opt.label }] : []
     }),

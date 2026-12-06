@@ -2415,6 +2415,36 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
     }
     return r
   }
+  if (path.startsWith('/api/school-rubrics')) {
+    const route = path.split('?')[0]
+    const m = route.match(/^\/api\/school-rubrics\/([\w-]+)(?:\/(activate|deactivate))?$/)
+    const list = () => ({ items: previewRubrics.filter((r) => r.status !== 'archived').map(({ spec: _s, ...r }) => r) })
+    if (!m) {
+      if (method === 'POST') {
+        const r = { id: `preview-rubric-${previewRubrics.length + 1}`, name: 'Uploaded rubric', status: 'review', failureReason: null, sourceName: 'rubric.pdf', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), activatedAt: null, spec: PREVIEW_RUBRIC_SPEC }
+        previewRubrics.unshift(r)
+        return r
+      }
+      return list()
+    }
+    const r = previewRubrics.find((x) => x.id === m[1])
+    if (!r) return null
+    if (method === 'DELETE') {
+      r.status = 'archived'
+      return null
+    }
+    if (m[2] === 'activate') {
+      for (const x of previewRubrics) if (x.status === 'active') x.status = 'review'
+      r.status = 'active'
+      r.activatedAt = new Date().toISOString()
+    }
+    if (m[2] === 'deactivate' && r.status === 'active') r.status = 'review'
+    if (method === 'PUT') {
+      if (typeof body.name === 'string') r.name = body.name
+      if (body.spec) r.spec = body.spec as typeof PREVIEW_RUBRIC_SPEC
+    }
+    return r
+  }
   if (path.startsWith('/api/observations')) {
     const route = path.split('?')[0]
     const q = new URLSearchParams(path.split('?')[1] ?? '').get('q')?.toLowerCase() ?? ''
@@ -2857,6 +2887,7 @@ type PreviewObservation = {
   report: ReturnType<typeof previewObservationReport> | null
   generatingSince: number
   recordingLive?: boolean
+  rubric?: typeof PREVIEW_RUBRIC_OBS | null
 }
 
 function previewObservationOut(o: PreviewObservation) {
@@ -2909,6 +2940,28 @@ function previewObservationReport(o: Pick<PreviewObservation, 'answers' | 'notes
   }
 }
 
+const PREVIEW_RUBRIC_SPEC = {
+  levels: [
+    { value: 1, name: 'Unsatisfactory' },
+    { value: 2, name: 'Needs Improvement' },
+    { value: 3, name: 'Proficient' },
+    { value: 4, name: 'Exemplary' },
+  ],
+  components: [
+    { code: 'II-A-1', name: 'Quality of Effort and Work', domain: 'Standard II: Teaching All Students', description: 'Sets high expectations for the quality of student work and the effort required.', levels: ['Accepts poor work.', 'Expectations unclear.', 'Consistently defines high expectations.', 'Students hold themselves to high standards.'], observable: true, listensFor: 'expectations the teacher states aloud' },
+    { code: 'II-A-2', name: 'Student Engagement', domain: 'Standard II: Teaching All Students', description: 'Uses instructional practices that engage all students.', levels: ['', '', 'Most students are engaged.', 'All students are engaged and take initiative.'], observable: true, listensFor: 'student talk and participation' },
+    { code: 'II-A-3', name: 'Meeting Diverse Needs', domain: 'Standard II: Teaching All Students', description: 'Differentiates for students’ needs.', levels: ['', '', '', ''], observable: true, listensFor: 'adjustments after students respond' },
+    { code: 'II-B-1', name: 'Safe Learning Environment', domain: 'Standard II: Teaching All Students', description: 'Creates a safe, respectful environment.', levels: ['', '', '', ''], observable: true, listensFor: 'tone and redirections' },
+    { code: 'III-A-1', name: 'Parent/Family Engagement', domain: 'Standard III: Family and Community Engagement', description: 'Welcomes and encourages families.', levels: ['', '', '', ''], observable: false, listensFor: '' },
+    { code: 'IV-A-1', name: 'Reflection', domain: 'Standard IV: Professional Culture', description: 'Reflects on the effectiveness of lessons.', levels: ['', '', '', ''], observable: false, listensFor: '' },
+  ],
+  questions: [
+    { id: 'climate', codes: ['II-B-1'], title: 'Classroom climate', text: 'Was the room safe and respectful for every student?', options: [{ key: 'o1', label: 'Yes' }, { key: 'o2', label: 'Mostly' }, { key: 'o3', label: 'No' }, { key: 'not_observed', label: 'Not observed', noEvidence: true }] },
+    { id: 'engaged', codes: ['II-A-2'], title: 'Engagement', text: 'About how many students were engaged in the task?', options: [{ key: 'o1', label: 'All' }, { key: 'o2', label: 'Most' }, { key: 'o3', label: 'Some' }, { key: 'not_observed', label: 'Not observed', noEvidence: true }] },
+  ],
+}
+const PREVIEW_RUBRIC_OBS = { id: 'preview-rubric-active', name: 'Massachusetts Model Rubric for Teachers', ...PREVIEW_RUBRIC_SPEC }
+
 const previewObservations: PreviewObservation[] = (() => {
   const notes = [
     { atSec: 95, text: 'Objective posted on the board; anchor chart from this unit on the side wall.', code: '2e' },
@@ -2939,8 +2992,44 @@ const previewObservations: PreviewObservation[] = (() => {
   sent.report = { ...previewObservationReport(sent), comments: 'The pairs lab was well set up and most pairs were really reasoning. Next time, try a written prediction as your check so you can see every student.' }
   const draft = { ...base('preview-obs-draft', 'draft', null), lessonTitle: 'Comparing primary sources', teacherId: 'u8', teacherName: 'Jordan Ellis', subject: 'Social Studies', gradeLevel: '9th', observedAt: daysAgo(1) }
   draft.report = previewObservationReport(draft)
-  return [draft, sent]
+  // On a school's own rubric (2026-12-06): its questions, items and levels.
+  const onRubric: PreviewObservation = {
+    ...base('preview-obs-rubric', 'draft', null),
+    lessonTitle: 'Linear equations in context',
+    teacherId: 'u9',
+    teacherName: 'Michael Tork',
+    subject: 'Math',
+    gradeLevel: '6th',
+    observedAt: daysAgo(0),
+    answers: { climate: 'o1', engaged: 'o2' },
+    notes: [{ atSec: 300, text: 'Clear agenda posted; every pair had a whiteboard.', code: 'II-A-1' }],
+    rubric: PREVIEW_RUBRIC_OBS,
+  }
+  const std2 = 'Standard II: Teaching All Students'
+  const rc = (code: string, name: string, level: number | null, reason: string) => ({ code, name, domain: std2, suggestedLevel: level, level, reason, observed: null, notes: [], recording: [], disagreement: null, nextStep: null })
+  onRubric.report = {
+    ...previewObservationReport(onRubric),
+    frameworkName: PREVIEW_RUBRIC_OBS.name,
+    scale: PREVIEW_RUBRIC_OBS.levels,
+    overall: null,
+    components: [
+      rc('II-A-1', 'Quality of Effort and Work', 3, 'I saw every pair working on the whiteboards from the start, and you held them to showing each step. One thing to try: ask one pair to explain a mistake they fixed.'),
+      rc('II-A-2', 'Student Engagement', 4, 'Most students were talking about the problems with their partners, and several explained their thinking to the class. One thing to try: give the quieter pairs the first turn to share.'),
+      rc('II-A-3', 'Meeting Diverse Needs', 3, 'You offered a simpler starting problem to two pairs who were stuck. One thing to try: have an extension card ready for pairs who finish early.'),
+      rc('II-B-1', 'Safe Learning Environment', 3, 'The room felt calm and respectful; students corrected each other kindly. One thing to try: name a norm for disagreeing before group work.'),
+    ],
+    professional: [
+      { code: 'IV-A-1', name: 'Reflection', domain: 'Standard IV: Professional Culture', level: null, reason: '' },
+      { code: 'III-A-1', name: 'Parent/Family Engagement', domain: 'Standard III: Family and Community Engagement', level: null, reason: '' },
+    ],
+  } as PreviewObservation['report']
+  return [onRubric, draft, sent]
 })()
+
+const previewRubrics: { id: string; name: string; status: string; failureReason: string | null; sourceName: string | null; createdAt: string; updatedAt: string; activatedAt: string | null; spec: typeof PREVIEW_RUBRIC_SPEC | null }[] = [
+  { id: 'preview-rubric-active', name: 'Massachusetts Model Rubric for Teachers', status: 'active', failureReason: null, sourceName: 'MA Model Teacher Rubric.pdf', createdAt: daysAgo(6), updatedAt: daysAgo(6), activatedAt: daysAgo(6), spec: PREVIEW_RUBRIC_SPEC },
+  { id: 'preview-rubric-review', name: 'Hampden walkthrough rubric', status: 'review', failureReason: null, sourceName: 'walkthrough rubric.docx', createdAt: daysAgo(1), updatedAt: daysAgo(1), activatedAt: null, spec: PREVIEW_RUBRIC_SPEC },
+]
 
 type PreviewPlanReview = {
   id: string

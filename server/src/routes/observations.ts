@@ -19,6 +19,10 @@ import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
 import {
   buildObservationPrompt,
   buildOverallPrompt,
+  buildRubricObservationPrompt,
+  noteCodes,
+  observationQuestions,
+  reportScale,
   parseOverall,
   type ObservationContentNote,
   observationEvidence,
@@ -28,7 +32,6 @@ import {
   professionalDefaults,
   readAnswers,
   newNoteId,
-  NOTE_CODES,
   OBSERVATION_NOTE_MAX,
   readNotes,
   type ObservationReport,
@@ -40,6 +43,8 @@ import { buildRubricEvidence } from '../lib/rubricLens.ts'
 import { parseLevelTrace } from '../lib/settleTime.ts'
 import { buildSoundTimeline } from '../lib/soundTimeline.ts'
 import { buildPlanningPrompt, parsePlanning, planSections, PLAN_TEXT_MAX, type PlanSection } from '../lib/selfEvalReport.ts'
+import { activeRubricFor } from '../lib/schoolRubricStore.ts'
+import type { ObservationRubric } from '../lib/schoolRubric.ts'
 import { maskStudentNames } from '../lib/studentNames.ts'
 import { checkAndLogUsage } from '../lib/usageLimit.ts'
 import { writeContentNotes } from './audioSessions.ts'
@@ -57,6 +62,9 @@ async function discard(filePath: string | undefined) {
     console.error('[observations] could not remove uploaded audio:', error)
   }
 }
+
+/// The school's own rubric this observation uses, or null for Danielson.
+export const rubricOf = (o: { rubric?: unknown }) => (o.rubric && typeof o.rubric === 'object' ? (o.rubric as ObservationRubric) : null)
 
 const firstOf = (list: string | null | undefined) => (list ?? '').split(',').map((s) => s.trim()).filter(Boolean)[0] ?? null
 
@@ -254,10 +262,14 @@ observationsRouter.post('/', async (req, res) => {
   // once, like a teacher recording a lesson: who was observed is filled in
   // after Stop, and required only before the report is prepared (/answers).
   const teacherName = teacher ? (teacher.name ?? teacher.email) : (text(req.body?.teacherName, 120) ?? '')
+  // The school's own rubric, if it switched one on: this observation keeps a
+  // copy, so later edits to the rubric never change it.
+  const rubric = me.organizationId ? await activeRubricFor(me.organizationId) : null
   const created = await prisma.observation.create({
     data: {
       observerId: me.id,
       organizationId: me.organizationId,
+      ...(rubric ? { rubric } : {}),
       teacherId: teacher?.id ?? null,
       teacherName,
       lessonTitle: text(req.body?.lessonTitle, 160),
@@ -488,12 +500,13 @@ observationsRouter.post('/:id/notes', async (req, res) => {
   }
   const sinceStart = Math.max(0, Math.round((Date.now() - o.observedAt.getTime()) / 1000))
   const atSec = o.durationSec != null && o.session?.status !== 'recording' ? Math.min(sinceStart, o.durationSec) : sinceStart
-  const code = typeof req.body?.code === 'string' && NOTE_CODES.has(req.body.code) ? req.body.code : null
+  const codes = noteCodes(rubricOf(o))
+  const code = typeof req.body?.code === 'string' && codes.has(req.body.code) ? req.body.code : null
   const note = { id: newNoteId(), atSec, text: maskStudentNames([raw]).texts[0], code }
   // Read and written in one step, so two devices adding at once keep both.
   const notes = await prisma.$transaction(async (tx) => {
     const row = await tx.observation.findUnique({ where: { id: o.id }, select: { notes: true } })
-    const next = readNotes([...readNotes(row?.notes), note])
+    const next = readNotes([...readNotes(row?.notes, codes), note], codes)
     await tx.observation.update({ where: { id: o.id }, data: { notes: next } })
     return next
   })
@@ -510,7 +523,7 @@ observationsRouter.delete('/:id/notes/:noteId', async (req, res) => {
   }
   const notes = await prisma.$transaction(async (tx) => {
     const row = await tx.observation.findUnique({ where: { id: o.id }, select: { notes: true } })
-    const next = readNotes(row?.notes).filter((n) => n.id !== String(req.params.noteId))
+    const next = readNotes(row?.notes, noteCodes(rubricOf(o))).filter((n) => n.id !== String(req.params.noteId))
     await tx.observation.update({ where: { id: o.id }, data: { notes: next } })
     return next
   })
@@ -534,7 +547,8 @@ observationsRouter.post('/:id/answers', async (req, res) => {
   // Notes are saved one at a time as they are written (/notes), from any
   // device; a client that still sends the whole list replaces them.
   const sentNotes = Array.isArray(req.body?.notes)
-  const notes = sentNotes ? readNotes(req.body.notes) : readNotes(o.notes)
+  const codes = noteCodes(rubricOf(o))
+  const notes = sentNotes ? readNotes(req.body.notes, codes) : readNotes(o.notes, codes)
   const closing = text(req.body?.closingNote, OBSERVATION_CLOSING_MAX)
   // Supervisors are asked not to name students; names that slip in are masked
   // the same way the transcript's are.
@@ -542,7 +556,7 @@ observationsRouter.post('/:id/answers', async (req, res) => {
   await prisma.observation.update({
     where: { id: o.id },
     data: {
-      answers: readAnswers(req.body?.answers),
+      answers: readAnswers(req.body?.answers, observationQuestions(rubricOf(o))),
       notes: notes.map((n, i) => ({ ...n, text: masked[i] })),
       closingNote: closing ? masked[masked.length - 1] : null,
       answeredAt: new Date(),
@@ -583,7 +597,8 @@ observationsRouter.put('/:id/report', async (req, res) => {
     return
   }
   const levels = (req.body?.levels ?? {}) as Record<string, unknown>
-  const levelOf = (v: unknown) => (v === null ? null : typeof v === 'number' && [1, 2, 3, 4].includes(v) ? (v as 1 | 2 | 3 | 4) : undefined)
+  const top = reportScale(report).length
+  const levelOf = (v: unknown) => (v === null ? null : typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= top ? v : undefined)
   // The observer's own wording of a component's comment (2026-12-05). An
   // empty one is ignored: every rated component keeps an explanation.
   const reasons = (req.body?.reasons ?? {}) as Record<string, unknown>
@@ -602,13 +617,14 @@ observationsRouter.put('/:id/report', async (req, res) => {
       report.planning?.map((c) => {
         const level = levelOf(levels[c.code])
         const explanation = reasonOf(c.code)
-        return { ...c, ...(level === undefined ? {} : { level }), ...(explanation === undefined ? {} : { explanation }) }
+        // Domain 1 is Danielson's only, so its levels are 1-4.
+        return { ...c, ...(level === undefined ? {} : { level: level as 1 | 2 | 3 | 4 | null }), ...(explanation === undefined ? {} : { explanation }) }
       }) ?? null,
     comments: 'comments' in (req.body ?? {}) ? text(req.body.comments, OBSERVATION_COMMENTS_MAX) : report.comments,
     overall: 'overall' in (req.body ?? {}) ? text(req.body.overall, OBSERVATION_COMMENTS_MAX) : (report.overall ?? null),
     // Domain 4 is the supervisor's alone: it starts empty, and a note can be
     // cleared.
-    professional: (report.professional ?? professionalDefaults()).map((c) => {
+    professional: (report.professional ?? (report.scale ? [] : professionalDefaults())).map((c) => {
       const level = levelOf(levels[c.code])
       const v = reasons[c.code]
       const reason = typeof v === 'string' ? (v.trim() ? maskStudentNames([v.trim().slice(0, REASON_MAX)]).texts[0] : '') : undefined
@@ -744,9 +760,11 @@ export async function generateWhenReady(id: string): Promise<void> {
     const plan = (o.plan as { sections?: PlanSection[] } | null)?.sections ?? null
     const rules = `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}\n${TRANSCRIPT_RELIABILITY_NOTICE}`
 
-    // Domain 1 from the plan, the same reading a Self Evaluation gets.
+    const rubric = rubricOf(o)
+    // Domain 1 from the plan, the same reading a Self Evaluation gets. A
+    // school's own rubric has its own planning items, rated by the supervisor.
     let planning = null
-    if (plan && plan.length > 0 && !(await checkAndLogUsage(o.observerId, 'observation_planning'))) {
+    if (!rubric && plan && plan.length > 0 && !(await checkAndLogUsage(o.observerId, 'observation_planning'))) {
       try {
         const response = await anthropic.messages.create({
           model: CLAUDE_MODEL,
@@ -777,21 +795,23 @@ export async function generateWhenReady(id: string): Promise<void> {
         .map((n) => ({ label: String(n.label ?? 'Note'), text: n.text!.trim(), timestampSec: Number(n.timestampSec) || 0 }))
     }
 
-    const answers = readAnswers(o.answers)
-    const notes = readNotes(o.notes)
+    const answers = readAnswers(o.answers, observationQuestions(rubric))
+    const notes = readNotes(o.notes, noteCodes(rubric))
+    const promptInput = {
+      evidence,
+      answers,
+      notes,
+      contentNotes,
+      closingNote: o.closingNote,
+      plan,
+      context: { subject: o.subject, grade: o.gradeLevel, lessonTitle: o.lessonTitle, durationSec: o.durationSec },
+      sharedRules: rules,
+    }
     const response = await anthropic.messages.create({
       model: CLAUDE_MODEL,
-      max_tokens: 6000,
-      system: buildObservationPrompt({
-        evidence,
-        answers,
-        notes,
-        contentNotes,
-        closingNote: o.closingNote,
-        plan,
-        context: { subject: o.subject, grade: o.gradeLevel, lessonTitle: o.lessonTitle, durationSec: o.durationSec },
-        sharedRules: rules,
-      }),
+      // A school's rubric can have many more items than Danielson's ten.
+      max_tokens: rubric ? 16000 : 6000,
+      system: rubric ? buildRubricObservationPrompt({ ...promptInput, rubric }) : buildObservationPrompt(promptInput),
       messages: [{ role: 'user', content: 'Write the observation draft now.' }],
     })
     const report = parseObservationReport(response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), {
@@ -801,6 +821,7 @@ export async function generateWhenReady(id: string): Promise<void> {
       contentNotes,
       recordingMissing: evidence.items.length === 0,
       planning,
+      rubric,
     })
     if (!report) {
       await fail('Could not write the draft. Please try again.')

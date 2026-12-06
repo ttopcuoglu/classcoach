@@ -3233,8 +3233,9 @@ export type ObservationComponent = {
   code: string
   name: string
   domain: string
-  suggestedLevel: 1 | 2 | 3 | 4 | null
-  level: 1 | 2 | 3 | 4 | null
+  /** 1-4 on Danielson; 1 to the scale's length on a school's own rubric. */
+  suggestedLevel: number | null
+  level: number | null
   reason: string
   observed: { question: string; answer: string } | null
   notes: ObservationNote[]
@@ -3259,9 +3260,11 @@ export type ObservationReport = {
   combined?: boolean
   /** Domain 4, filled in by the supervisor only; missing on older drafts. */
   professional?: ObservationProfessional[]
+  /** The school's own rubric's levels, lowest first; missing = Danielson's four. */
+  scale?: RubricScaleLevel[]
   recordingMissing: boolean
 }
-export type ObservationProfessional = { code: string; name: string; domain: string; level: 1 | 2 | 3 | 4 | null; reason: string }
+export type ObservationProfessional = { code: string; name: string; domain: string; level: number | null; reason: string }
 /** Domain 4 as a draft starts it: Wivoza never rates or writes these. */
 export const PROFESSIONAL_DOMAIN = 'Domain 4: Principled Teaching'
 export function professionalDefaults(): ObservationProfessional[] {
@@ -3301,6 +3304,8 @@ export type Observation = ObservationSummary & {
   sessionId: string | null
   sessionStatus: string | null
   plan: { label: string; sections: number } | null
+  /** The school's own rubric as it stood when this observation started; null = Danielson. */
+  rubric?: ObservationRubric | null
   report: ObservationReport | null
 }
 export type ReceivedObservation = ObservationSummary & { observerName: string; report?: ObservationReport; hasLesson?: boolean }
@@ -3367,7 +3372,7 @@ export function regenerateObservation(id: string): Promise<Observation> {
 }
 export function saveObservationReport(
   id: string,
-  data: { levels?: Record<string, 1 | 2 | 3 | 4 | null>; reasons?: Record<string, string>; comments?: string; overall?: string },
+  data: { levels?: Record<string, number | null>; reasons?: Record<string, string>; comments?: string; overall?: string },
 ): Promise<Observation> {
   return request(`/api/observations/${id}/report`, { method: 'PUT', body: JSON.stringify(data) })
 }
@@ -3765,4 +3770,66 @@ export function getObservationWalkthrough(observationId: string): Promise<Walkth
 /** Write (or write again) the letter from the observation as it is now. */
 export function writeObservationWalkthrough(observationId: string): Promise<Walkthrough> {
   return request(`/api/walkthroughs/from-observation/${observationId}`, { method: 'POST' })
+}
+
+// ---- a school's own observation rubric (2026-12-06) ----
+
+export type RubricScaleLevel = { value: number; name: string }
+export type RubricItem = {
+  code: string
+  name: string
+  domain: string
+  description: string
+  /** What each level looks like, lowest first; '' when the rubric doesn't say. */
+  levels: string[]
+  /** False: a lesson can't show it, so the supervisor rates it by hand. */
+  observable: boolean
+  listensFor: string
+}
+export type RubricQuestion = { id: string; codes: string[]; title: string; text: string; options: { key: string; label: string; noEvidence?: boolean }[] }
+export type RubricSpec = { levels: RubricScaleLevel[]; components: RubricItem[]; questions: RubricQuestion[] }
+export type ObservationRubric = RubricSpec & { id: string; name: string }
+export type SchoolRubricStatus = 'reading' | 'review' | 'active' | 'failed' | 'archived'
+export type SchoolRubricSummary = {
+  id: string
+  name: string
+  status: SchoolRubricStatus
+  failureReason: string | null
+  sourceName: string | null
+  createdAt: string
+  updatedAt: string
+  activatedAt: string | null
+}
+export type SchoolRubric = SchoolRubricSummary & { spec: RubricSpec | null }
+
+export function getSchoolRubrics(organizationId?: string): Promise<{ items: SchoolRubricSummary[] }> {
+  return request(`/api/school-rubrics${orgQuery(organizationId)}`)
+}
+export function getSchoolRubric(id: string, organizationId?: string): Promise<SchoolRubric> {
+  return request(`/api/school-rubrics/${id}${orgQuery(organizationId)}`)
+}
+export async function uploadSchoolRubric(from: { file: File } | { text: string }, organizationId?: string): Promise<SchoolRubricSummary> {
+  if (!('file' in from)) return request(`/api/school-rubrics${orgQuery(organizationId)}`, { method: 'POST', body: JSON.stringify(from) })
+  const form = new FormData()
+  form.append('file', from.file)
+  const res = await fetch(`${API_BASE_URL}/api/school-rubrics${orgQuery(organizationId)}`, { method: 'POST', credentials: 'include', body: form })
+  const body = await res.json().catch(() => null)
+  if (!res.ok) throw apiError(body?.error ?? messageForStatus(res.status), res.status)
+  return body
+}
+export function updateSchoolRubric(id: string, data: { name?: string; spec?: RubricSpec }, organizationId?: string): Promise<SchoolRubric> {
+  return request(`/api/school-rubrics/${id}${orgQuery(organizationId)}`, { method: 'PUT', body: JSON.stringify(data) })
+}
+export function activateSchoolRubric(id: string, organizationId?: string): Promise<SchoolRubric> {
+  return request(`/api/school-rubrics/${id}/activate${orgQuery(organizationId)}`, { method: 'POST', body: '{}' })
+}
+export function deactivateSchoolRubric(id: string, organizationId?: string): Promise<SchoolRubric> {
+  return request(`/api/school-rubrics/${id}/deactivate${orgQuery(organizationId)}`, { method: 'POST', body: '{}' })
+}
+export async function deleteSchoolRubric(id: string, organizationId?: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/school-rubrics/${id}${orgQuery(organizationId)}`, { method: 'DELETE', credentials: 'include' })
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw apiError(body?.error ?? messageForStatus(res.status), res.status)
+  }
 }

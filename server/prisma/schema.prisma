@@ -168,6 +168,7 @@ model Organization {
   lessonTemplates  LessonTemplate[]
   ltiPlatforms     LtiPlatform[]
   schoolPriorities SchoolPriority[]
+  schoolRubrics    SchoolRubric[]
 }
 
 // A coaching-priority theme (see coachingPriority.ts's PRIORITY_LABELS) an
@@ -1182,6 +1183,9 @@ model Observation {
   // { label, sections } — only the plan's text is kept.
   plan           Json?
   report         Json?
+  // The school's own rubric as it stood when this observation started
+  // (2026-12-06): its items, levels and questions. Null = Danielson.
+  rubric         Json?
   sentAt         DateTime?
   // The recording, analyzed as a lesson: Summary, Insights, Content Specialist.
   session        AudioSession?
@@ -1255,4 +1259,27 @@ model Walkthrough {
 
   @@index([supervisorId, createdAt])
   @@index([teacherId, sentAt])
+}
+
+// A school's own observation rubric (2026-12-06), read by Wivoza from an
+// uploaded file and checked by a school admin before use. At most one is
+// active per school; observations started while it is active use it (each
+// keeps its own copy). Only the rubric's text is read; the file is not kept.
+model SchoolRubric {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  // reading → review → active; failed = could not be read; archived = retired.
+  status         String       @default("reading")
+  failureReason  String?
+  sourceName     String?
+  // { levels, components, questions }: see server/src/lib/schoolRubric.ts.
+  spec           Json?
+  createdById    String?
+  activatedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, status])
 }

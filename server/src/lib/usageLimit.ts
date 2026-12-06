@@ -67,6 +67,8 @@ export type UsageAction =
   | 'plan_review'
   // A walkthrough letter (routes/walkthroughs.ts).
   | 'walkthrough'
+  // Reading a school's own rubric from its file (routes/schoolRubrics.ts).
+  | 'rubric_read'
   | 'hard_look'
   // Lesson Debrief's on-request idea connected to a school focus the teacher
   // chose (lib/debriefSchoolFocus.ts).

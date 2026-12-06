@@ -12,6 +12,7 @@ import { analyzeTranscript, detectLessonContent, type Segment } from './audioAna
 import { extractTag } from './extractTag.ts'
 import { buildRubricEvidence, RUBRIC_FRAMEWORKS, RUBRIC_LEVEL_NAMES, LEAN_POSITIVE_RULE, stripMomentReferences, type RubricEvidenceItem, type RubricLevel } from './rubricLens.ts'
 import type { PlanSection, PlanningComponent } from './selfEvalReport.ts'
+import { levelName, type ObservationRubric, type RubricScaleLevel } from './schoolRubric.ts'
 
 // ---- the five questions ----
 // The user's five (2026-11-24), each about what a recording can't capture,
@@ -73,11 +74,21 @@ export const OBSERVATION_NOTES_MAX = 60
 export const OBSERVATION_CLOSING_MAX = 1500
 export const OBSERVATION_COMMENTS_MAX = 3000
 
-/// Only answers to the five questions (keyed by question id), each one of its own options.
-export function readAnswers(raw: unknown): Record<string, string> {
+/// The questions an observation asks: its school's own rubric's, or Danielson's.
+export function observationQuestions(rubric: ObservationRubric | null | undefined): ObservationQuestion[] {
+  return rubric ? rubric.questions : OBSERVATION_QUESTIONS
+}
+
+/// The component codes a note can be tagged with on this observation.
+export function noteCodes(rubric: ObservationRubric | null | undefined): Set<string> {
+  return rubric ? new Set(rubric.components.filter((c) => c.observable).map((c) => c.code)) : NOTE_CODES
+}
+
+/// Only answers to the questions (keyed by question id), each one of its own options.
+export function readAnswers(raw: unknown, questions: ObservationQuestion[] = OBSERVATION_QUESTIONS): Record<string, string> {
   const out: Record<string, string> = {}
   if (!raw || typeof raw !== 'object') return out
-  for (const q of OBSERVATION_QUESTIONS) {
+  for (const q of questions) {
     const v = (raw as Record<string, unknown>)[q.id]
     if (typeof v === 'string' && q.options.some((o) => o.key === v)) out[q.id] = v
   }
@@ -95,7 +106,7 @@ export function newNoteId(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
-export function readNotes(raw: unknown): ObservationNote[] {
+export function readNotes(raw: unknown, codes: Set<string> = NOTE_CODES): ObservationNote[] {
   if (!Array.isArray(raw)) return []
   const out: ObservationNote[] = []
   for (const n of raw) {
@@ -109,7 +120,7 @@ export function readNotes(raw: unknown): ObservationNote[] {
       id: typeof id === 'string' && /^[a-z0-9]{4,16}$/.test(id) ? id : newNoteId(),
       atSec: Number.isFinite(at) && at >= 0 ? Math.round(at) : 0,
       text,
-      code: typeof code === 'string' && NOTE_CODES.has(code) ? code : null,
+      code: typeof code === 'string' && codes.has(code) ? code : null,
     })
     if (out.length >= OBSERVATION_NOTES_MAX) break
   }
@@ -156,9 +167,10 @@ export type ObservationComponent = {
   name: string
   domain: string
   /// What Wivoza suggested. Null = not enough evidence from any source.
-  suggestedLevel: RubricLevel | null
+  /// 1-4 on Danielson; 1 to the scale's length on a school's own rubric.
+  suggestedLevel: number | null
   /// The supervisor's level; starts as the suggestion.
-  level: RubricLevel | null
+  level: number | null
   reason: string
   /// The supervisor's answer to this component's question, as shown.
   observed: { question: string; answer: string } | null
@@ -178,7 +190,7 @@ export type ProfessionalComponent = {
   code: string
   name: string
   domain: string
-  level: RubricLevel | null
+  level: number | null
   reason: string
 }
 
@@ -217,8 +229,18 @@ export type ObservationReport = {
   /// Domain 4, filled in by the supervisor only. Missing on drafts written
   /// before 2026-12-06: treat as professionalDefaults().
   professional?: ProfessionalComponent[]
+  /// The school's own rubric's levels, lowest first (2026-12-06). Missing =
+  /// Danielson's four.
+  scale?: RubricScaleLevel[]
   /// No usable recording: the report rests on what was seen and the plan.
   recordingMissing: boolean
+}
+
+const DANIELSON_SCALE: RubricScaleLevel[] = ([1, 2, 3, 4] as const).map((value) => ({ value, name: RUBRIC_LEVEL_NAMES[value] }))
+
+/// The report's levels, lowest first.
+export function reportScale(report: Pick<ObservationReport, 'scale'>): RubricScaleLevel[] {
+  return report.scale?.length ? report.scale : DANIELSON_SCALE
 }
 
 export function componentDefs(): { code: string; name: string; domain: string; listensFor: string }[] {
@@ -332,6 +354,92 @@ Use moment, note and Content Specialist numbers only inside <recording>, <notes>
 ${input.sharedRules}`
 }
 
+/// The same draft on a school's own rubric (2026-12-06): its observable
+/// items, its level names and descriptions, and the questions written for it.
+/// The items a lesson can't show are left out: the supervisor rates them.
+export function buildRubricObservationPrompt(input: Parameters<typeof buildObservationPrompt>[0] & { rubric: ObservationRubric }): string {
+  const { rubric } = input
+  const items = rubric.components.filter((c) => c.observable)
+  const top = rubric.levels.length
+  const start = Math.max(1, top - 1)
+  const levelWords = rubric.levels.map((l) => l.name.toLowerCase()).join(', ')
+  const answerLines = rubric.questions
+    .map((q) => {
+      const option = q.options.find((o) => o.key === input.answers[q.id])
+      return `${q.codes.join(' and ')} (${q.title}) — "${q.text}" Observer's answer: ${option ? option.label : 'not answered'}`
+    })
+    .join('\n')
+  const asked = new Set(rubric.questions.flatMap((q) => q.codes))
+  const noteLines = input.notes.map((n, i) => `N${i + 1} (${clock(n.atSec)}${n.code ? `, tagged ${n.code}` : ''}) ${n.text}`).join('\n')
+  const lesson = [input.context.grade ? `grade ${input.context.grade}` : null, input.context.subject, input.context.lessonTitle ? `"${input.context.lessonTitle}"` : null].filter(Boolean).join(' ')
+  const itemLines = items
+    .map((c) => {
+      const lv = c.levels.map((d, i) => (d ? `   ${i + 1} ${rubric.levels[i].name}: ${d}` : '')).filter(Boolean).join('\n')
+      return `${c.code} ${c.name} (${c.domain})${c.description ? `: ${c.description}` : ''}\n   From audio: ${c.listensFor || 'nothing; rely on what the supervisor saw and wrote'}.${lv ? `\n${lv}` : ''}`
+    })
+    .join('\n')
+
+  return `You are a fair, practical instructional coach helping a school supervisor write up a classroom observation using the school's own rubric, "${rubric.name}". The supervisor was in the room; Wivoza recorded the audio. You combine both into a draft. The supervisor reviews every level, changes any they disagree with, and decides what the teacher receives.
+${lesson ? `\nThe lesson: ${lesson}${input.context.durationSec ? `, observed for about ${Math.max(1, Math.round(input.context.durationSec / 60))} minutes` : ''}.\n` : ''}
+Your sources, and what each can show:
+- RECORDING: numbered moments [1], [2]... are exact quotes from an automatic transcript. They show what was said: questions, explanations, directions, feedback, redirections. The recorder was the supervisor's device, so quiet students and pair talk are often missing. The observer picked which voice was the teacher's.
+- OBSERVED: the supervisor's answers to quick questions about what audio can't capture.${items.some((c) => !asked.has(c.code)) ? ` Items with no question rely on the recording and the notes.` : ''}
+- NOTES: what the supervisor wrote while observing, numbered N1, N2..., with the minute they were written.
+- CLOSING NOTE: anything else the supervisor saw.
+${input.contentNotes?.length ? "- CONTENT SPECIALIST: Wivoza's subject-matter notes on the lesson, numbered C1, C2..., about the accuracy and clarity of the content taught. They bear most on explanations, questioning and feedback.\n" : ''}${input.plan ? "- PLAN: the teacher's lesson plan, used here only to compare what was planned with what happened.\n" : ''}
+How to weigh them:
+- For what can only be seen (the room, body language, routines, behavior, who was working, student work), the supervisor's answer and notes carry the most weight.
+- For what can be heard (explanations, questioning, spoken checks and feedback), the recording carries the most weight, with the supervisor's answer adding what audio missed.
+- When the recording and what the supervisor saw point different ways, do not average them. Say so in one sentence of the note, and lean the level toward the source that can actually see or hear that part of the item.
+- "Not observed" is not evidence either way. Pair and group talk rarely reaches the microphone: a quiet recording is not evidence that students weren't discussing.
+
+The levels, lowest first, judged on this one lesson against each item's own descriptions below:
+${rubric.levels.map((l) => `${l.value} ${l.name}`).join('\n')}
+Rules:
+- Give a level only when at least one source bears on the item (a cited moment, a cited note, or an answer that is evidence). Otherwise the level is not_enough. That is better than a guess.
+${LEAN_POSITIVE_RULE}
+- Lean high. ${start} is the starting point for any item the sources show at all.${top > start ? ` Give ${top} when students carried part of it anywhere in the sources (they ran a routine, built on an idea, explained their thinking, checked their own work), even briefly.` : ''}
+- When the supervisor's answer for an item is the most positive one, give ${start} or higher.
+- Go below ${start} only when the supervisor's own answer or notes point lower, or the recording shows something working against the item. Never go lower because the recording heard little of something: the supervisor's phone misses much of a lesson. A missed opportunity is a next step, not a reason to lower the level.
+- Never put a level number or a level word (${levelWords}) in <note>.
+- Each <note> is the one note the teacher reads for that item, so it carries everything: write it AS the supervisor, to the teacher ("I saw...", "you..."). Weave into one paragraph what I saw and wrote down, my answer to the question, what the recording caught${input.contentNotes?.length ? ", and the Content Specialist's read where it touches this item" : ''}. Quote the recording only when a short quote helps, at most two, in quotation marks. Mostly what went well. End with one small, concrete next step as the last sentence, beginning "One thing to try:". Never mention "the supervisor", "Wivoza", "the sources" or note numbers.
+- Never name or describe an individual student, and never quote a stand-in name like Student-A.
+- <about> and <plan_vs_lesson> describe the lesson in the third person.
+
+The items, with what each level looks like:
+${itemLines}
+
+OBSERVED (the questions):
+${answerLines || '- None asked.'}
+
+NOTES:
+${noteLines || '- None.'}
+${input.contentNotes?.length ? `\nCONTENT SPECIALIST:\n${input.contentNotes.map((n, i) => `C${i + 1} (${clock(n.timestampSec)}, ${n.label}) ${n.text}`).join('\n')}\n` : ''}
+CLOSING NOTE:
+${input.closingNote?.trim() || '- None.'}
+
+RECORDING, automatic counts (estimates):
+${input.evidence.facts.length ? input.evidence.facts.map((f) => `- ${f}`).join('\n') : '- None available.'}
+
+RECORDING, numbered moments:
+${input.evidence.items.length ? input.evidence.items.map((m, i) => `[${i + 1}] (${clock(m.timestampSec)}, ${m.kind}) ${m.text}`).join('\n') : "- No usable recording. Rely on what the supervisor saw; never invent anything that might have been said."}
+${input.plan ? `\nPLAN, in numbered sections:\n${input.plan.map((s, i) => `(${i + 1}) ${s.ref}: ${s.text.slice(0, 1200)}`).join('\n')}\n` : ''}
+Write, in this order:
+<about>2-3 sentences (60 words at most) on what the lesson was about and how it was organised, from the sources only.</about>
+<plan_vs_lesson>${input.plan ? "2-3 sentences (60 words at most): where the lesson followed the plan and where it changed. Never guess what happened outside the sources." : 'none'}</plan_vs_lesson>
+Then for every item above, in order, exactly one block:
+<component>
+<code>${items[0].code}</code>
+<recording>up to 3 moment numbers, comma-separated, or none</recording>
+<notes>note numbers such as N2, N5, or none</notes>
+${input.contentNotes?.length ? '<content>Content Specialist note numbers such as C1, C3, or none</content>\n' : ''}<level>a level number from 1 to ${top}, or not_enough</level>
+<note>One paragraph, 3-5 sentences (110 words at most), ending "One thing to try: ...". If there is not enough to judge, one sentence saying what I didn't get to see, and no next step.</note>
+</component>
+
+Use moment, note and Content Specialist numbers only inside <recording>, <notes> and <content>; never write them anywhere else. Don't invent a moment, a note or a detail. Plain text only, no markdown.
+${input.sharedRules}`
+}
+
 function parseRefs(raw: string | null, prefix: '' | 'N' | 'C', max: number): number[] {
   const out: number[] = []
   const pattern = prefix === 'N' ? /N\s*(\d+)/gi : prefix === 'C' ? /C\s*(\d+)/gi : /\d+/g
@@ -369,17 +477,23 @@ export function parseObservationReport(
     contentNotes?: ObservationContentNote[]
     recordingMissing: boolean
     planning: PlanningComponent[] | null
+    /// The school's own rubric, when the observation uses one.
+    rubric?: ObservationRubric | null
   },
 ): ObservationReport | null {
+  const rubric = input.rubric ?? null
+  const top = rubric ? rubric.levels.length : 4
+  const defs = rubric ? rubric.components.filter((c) => c.observable) : componentDefs()
+  const questions = observationQuestions(rubric)
   const blocks = new Map<string, string>()
   for (const block of text.match(/<component>[\s\S]*?<\/component>/g) ?? []) {
     const code = extractTag(block, 'code')?.toLowerCase().trim()
     if (code && !blocks.has(code)) blocks.set(code, block)
   }
   const components: ObservationComponent[] = []
-  for (const def of componentDefs()) {
-    const block = blocks.get(def.code)
-    const question = questionFor(def.code)
+  for (const def of defs) {
+    const block = blocks.get(def.code.toLowerCase())
+    const question = questions.find((q) => q.codes.includes(def.code)) ?? null
     const option = question?.options.find((o) => o.key === input.answers[question.id])
     const recording = block ? parseRefs(extractTag(block, 'recording'), '', input.items.length).map((i) => input.items[i]) : []
     const notes = block ? parseRefs(extractTag(block, 'notes'), 'N', input.notes.length).map((i) => input.notes[i]) : []
@@ -388,8 +502,8 @@ export function parseObservationReport(
     notes.sort((a, b) => a.atSec - b.atSec)
     const content = block ? parseRefs(extractTag(block, 'content'), 'C', input.contentNotes?.length ?? 0).map((i) => input.contentNotes![i]) : []
     const hasEvidence = recording.length > 0 || notes.length > 0 || content.length > 0 || (option != null && !option.noEvidence)
-    const raw = block ? extractTag(block, 'level')?.trim().match(/^[1-4]\b/) : null
-    const level = hasEvidence && raw ? (Number(raw[0]) as RubricLevel) : null
+    const raw = block ? extractTag(block, 'level')?.trim().match(/^\d\b/) : null
+    const level = hasEvidence && raw && Number(raw[0]) >= 1 && Number(raw[0]) <= top ? Number(raw[0]) : null
     components.push({
       code: def.code,
       name: def.name,
@@ -407,12 +521,13 @@ export function parseObservationReport(
       ...(content.length ? { contentNotes: content.map((n) => ({ label: n.label, text: n.text })) } : {}),
     })
   }
-  if (blocks.size < 7) return null
+  if (blocks.size < (rubric ? Math.ceil(defs.length * 0.7) : 7)) return null
   const about = noneToNull(extractTag(text, 'about'))
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
-    frameworkName: RUBRIC_FRAMEWORKS.danielson_2022.name,
+    frameworkName: rubric ? rubric.name : RUBRIC_FRAMEWORKS.danielson_2022.name,
+    ...(rubric ? { scale: rubric.levels } : {}),
     about: about ?? '',
     planVsLesson: noneToNull(extractTag(text, 'plan_vs_lesson')),
     planning: input.planning,
@@ -421,7 +536,11 @@ export function parseObservationReport(
     overall: null,
     recordingMissing: input.recordingMissing,
     combined: true,
-    professional: professionalDefaults(),
+    // The items a lesson can't show are the supervisor's alone: Domain 4 on
+    // Danielson, and whatever the school's rubric marked so.
+    professional: rubric
+      ? rubric.components.filter((c) => !c.observable).map((c) => ({ code: c.code, name: c.name, domain: c.domain, level: null, reason: '' }))
+      : professionalDefaults(),
   }
 }
 
@@ -432,7 +551,7 @@ export type ObservationScore = {
   /// Over every rated component, Domain 1 included when the plan was read.
   average: number | null
   /// The average rounded to a level, halves up (3.5 is 4).
-  level: RubricLevel | null
+  level: number | null
   rated: number
   of: number
 }
@@ -442,7 +561,8 @@ const round1 = (n: number) => Math.round(n * 10) / 10
 /// The final scoring, from the levels as the observer set them. Components
 /// left at "not enough evidence" don't count either way. Mirrored in
 /// web/src/components/ObservationReportView.tsx.
-export function observationScore(report: Pick<ObservationReport, 'components' | 'planning' | 'professional'>): ObservationScore {
+export function observationScore(report: Pick<ObservationReport, 'components' | 'planning' | 'professional' | 'scale'>): ObservationScore {
+  const top = reportScale(report).length
   const all = [
     ...(report.planning ?? []).map((c) => ({ domain: c.domain, level: c.level })),
     ...report.components.map((c) => ({ domain: c.domain, level: c.level })),
@@ -459,7 +579,7 @@ export function observationScore(report: Pick<ObservationReport, 'components' | 
   return {
     domains: domains.filter((d) => d.rated > 0),
     average,
-    level: average == null ? null : (Math.min(4, Math.max(1, Math.floor(average + 0.5))) as RubricLevel),
+    level: average == null ? null : Math.min(top, Math.max(1, Math.floor(average + 0.5))),
     rated: rated.length,
     of: all.length,
   }
@@ -475,17 +595,18 @@ export function buildOverallPrompt(input: {
   sharedRules: string
 }): string {
   const score = observationScore(input.report)
+  const scale = reportScale(input.report)
   const lines = [
-    ...(input.report.planning ?? []).map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.explanation ?? ''}`),
-    ...input.report.components.map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.reason}${c.nextStep ? ` Next step: ${c.nextStep}` : ''}`),
+    ...(input.report.planning ?? []).map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${levelName(scale, c.level)})`}. ${c.explanation ?? ''}`),
+    ...input.report.components.map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${levelName(scale, c.level)})`}. ${c.reason}${c.nextStep ? ` Next step: ${c.nextStep}` : ''}`),
     ...(input.report.professional ?? [])
       .filter((c) => c.level != null || c.reason.trim())
-      .map((c) => `${c.code} ${c.name} (the supervisor's own judgement, outside the lesson): ${c.level == null ? 'not rated' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.reason}`),
+      .map((c) => `${c.code} ${c.name} (the supervisor's own judgement, outside the lesson): ${c.level == null ? 'not rated' : `${c.level} (${levelName(scale, c.level)})`}. ${c.reason}`),
   ]
   const scoring = score.average == null
     ? 'No component was rated.'
-    : `Final scoring: ${score.average.toFixed(1)} on average over ${score.rated} rated components, which is ${RUBRIC_LEVEL_NAMES[score.level!]} overall. By domain: ${score.domains.map((d) => `${d.domain} ${d.average.toFixed(1)}`).join('; ')}.`
-  return `You are helping a school supervisor finish a classroom observation of ${input.teacherName}${input.lesson ? ` (${input.lesson})` : ''} through the Danielson Framework for Teaching. Write the closing paragraph of the evaluation.
+    : `Final scoring: ${score.average.toFixed(1)} on average over ${score.rated} rated components, which is ${levelName(scale, score.level!)} overall. By domain: ${score.domains.map((d) => `${d.domain} ${d.average.toFixed(1)}`).join('; ')}.`
+  return `You are helping a school supervisor finish a classroom observation of ${input.teacherName}${input.lesson ? ` (${input.lesson})` : ''} through the ${input.report.frameworkName || 'Danielson Framework for Teaching'}. Write the closing paragraph of the evaluation.
 
 The evaluation, component by component, with the supervisor's final levels:
 ${lines.join('\n')}

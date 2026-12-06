@@ -30,10 +30,11 @@ import {
   type SpeakerSample,
   type Observation,
   type ObservationNote,
+  type ObservationRubric,
   type ObservationStatus,
   type ObservationSummary,
 } from '../../lib/api'
-import { NOTE_PROMPTS, NOTE_TAGS, OBSERVATION_QUESTIONS } from '../../lib/observationQuestions'
+import { notePromptsFor, noteTagsFor, questionsFor } from '../../lib/observationQuestions'
 import { PageHeader } from '../evaluations/common'
 
 // A supervisor's classroom observations (School Workspace > Observations):
@@ -545,8 +546,6 @@ function VoicePicker({ sessionId, onDone }: { sessionId: string; onDone: () => v
 
 // ---- recording, with notes ----
 
-const TAG_LABEL = Object.fromEntries(NOTE_TAGS.map((t) => [t.code, t.label]))
-
 /// Notes while observing and after Stop. Each note is saved the moment it is
 /// added, so another device on the same observation shows it too
 /// (2026-11-24). With `prompts`, starters for what the five questions don't
@@ -556,17 +555,23 @@ function NotesEditor({
   onAdd,
   onRemove,
   prompts = false,
+  rubric,
 }: {
   notes: ObservationNote[]
   onAdd: (text: string, code: string | null) => Promise<void>
   onRemove: (note: ObservationNote) => Promise<void>
   prompts?: boolean
+  /** The school's own rubric this observation uses: its items are the tags. */
+  rubric?: ObservationRubric | null
 }) {
+  const tags = noteTagsFor(rubric)
+  const starters = notePromptsFor(rubric)
+  const tagLabel = Object.fromEntries(tags.map((t) => [t.code, t.label]))
   const [text, setText] = useState('')
   const [code, setCode] = useState('')
   const [saving, setSaving] = useState(false)
   const field = useRef<HTMLInputElement | null>(null)
-  const prompt = NOTE_PROMPTS.find((p) => p.code === code)
+  const prompt = starters.find((p) => p.code === code)
   const add = async () => {
     const t = text.trim()
     if (!t || saving) return
@@ -586,7 +591,7 @@ function NotesEditor({
     <div className="flex flex-col gap-3">
       {prompts && (
         <div className="flex flex-wrap gap-2">
-          {NOTE_PROMPTS.map((p) => (
+          {starters.map((p) => (
             <button
               key={p.code}
               type="button"
@@ -619,7 +624,7 @@ function NotesEditor({
         />
         <select value={code} onChange={(e) => setCode(e.target.value)} className="rounded-xl border border-hairline bg-white px-3 py-2.5 text-sm text-ink focus:border-forest focus:outline-none" aria-label="About (optional)">
           <option value="">About anything</option>
-          {NOTE_TAGS.map((c) => (
+          {tags.map((c) => (
             <option key={c.code} value={c.code}>
               {c.label}
             </option>
@@ -637,7 +642,7 @@ function NotesEditor({
               <span>
                 <span className="text-xs text-ink-soft">
                   {clock(n.atSec)}
-                  {n.code ? ` · ${TAG_LABEL[n.code] ?? n.code}` : ''} ·{' '}
+                  {n.code ? ` · ${tagLabel[n.code] ?? n.code}` : ''} ·{' '}
                 </span>
                 {n.text}
               </span>
@@ -655,7 +660,19 @@ function NotesEditor({
 /// The observation's notes, kept on the server: added and removed there, and
 /// with `live`, refreshed every few seconds so notes typed on another device
 /// appear here too.
-function LiveNotes({ observationId, initial, live = false, prompts = false }: { observationId: string; initial: ObservationNote[]; live?: boolean; prompts?: boolean }) {
+function LiveNotes({
+  observationId,
+  initial,
+  live = false,
+  prompts = false,
+  rubric,
+}: {
+  observationId: string
+  initial: ObservationNote[]
+  live?: boolean
+  prompts?: boolean
+  rubric?: ObservationRubric | null
+}) {
   const [notes, setNotes] = useState<ObservationNote[]>(initial)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -672,6 +689,7 @@ function LiveNotes({ observationId, initial, live = false, prompts = false }: { 
       <NotesEditor
         notes={notes}
         prompts={prompts}
+        rubric={rubric}
         onAdd={async (text, code) => {
           setError(null)
           try {
@@ -730,7 +748,7 @@ function RemoteRecording({ observation, onRecordHere }: { observation: Observati
       </section>
       <section className="rounded-2xl border border-hairline bg-white p-6">
         <p className="mb-3 font-heading text-base font-bold text-forest">Your notes</p>
-        <LiveNotes observationId={observation.id} initial={observation.notes ?? []} live />
+        <LiveNotes observationId={observation.id} initial={observation.notes ?? []} live rubric={observation.rubric} />
       </section>
     </div>
   )
@@ -947,7 +965,7 @@ function Recorder({
         <section className="rounded-2xl border border-hairline bg-white p-6">
           <p className="mb-3 font-heading text-base font-bold text-forest">Your notes</p>
           <p className="-mt-2 mb-3 text-xs text-ink-soft">You can also open this observation on another device (a laptop, say) and take notes there while this one records.</p>
-          <LiveNotes observationId={current.id} initial={current.notes ?? []} live />
+          <LiveNotes observationId={current.id} initial={current.notes ?? []} live rubric={current.rubric} />
         </section>
       )}
     </div>
@@ -1017,7 +1035,7 @@ function PlanBox({ observation, onChanged }: { observation: Observation; onChang
         </div>
       )}
       {error && <p className="text-sm text-terracotta-600">{error}</p>}
-      <p className="text-xs text-ink-soft">Optional. With a plan, the report adds Domain 1 and compares what was planned with what happened.</p>
+      <p className="text-xs text-ink-soft">Optional. With a plan, the report {observation.rubric ? '' : 'adds Domain 1 and '}compares what was planned with what happened.</p>
     </div>
   )
 }
@@ -1043,6 +1061,7 @@ function Questions({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const answered = Object.keys(answers).length
+  const questions = questionsFor(observation.rubric)
   // Recorded = the audio reached the server, into the lesson (sessionStatus)
   // or, for an observation from before lessons existed, the old way.
   const ls = observation.sessionStatus
@@ -1067,9 +1086,12 @@ function Questions({
       <section className="flex flex-col gap-5 rounded-2xl border border-hairline bg-white p-6">
         <div>
           <h2 className="font-heading text-xl font-bold text-forest">Quick questions</h2>
-          <p className="mt-1 text-sm text-ink-soft">What a recording can&rsquo;t capture. {answered} of {OBSERVATION_QUESTIONS.length} answered.</p>
+          <p className="mt-1 text-sm text-ink-soft">
+            What a recording can&rsquo;t capture. {answered} of {questions.length} answered.
+            {observation.rubric ? ` From your school’s rubric, ${observation.rubric.name}.` : ''}
+          </p>
         </div>
-        {OBSERVATION_QUESTIONS.map((q, i) => (
+        {questions.map((q, i) => (
           <fieldset key={q.id} className="flex flex-col gap-2 border-t border-hairline/70 pt-4 first-of-type:border-0 first-of-type:pt-0">
             <legend className="text-sm text-ink">
               <span className="mr-2 font-semibold text-ink-soft">{i + 1}.</span>
@@ -1100,7 +1122,7 @@ function Questions({
           <h2 className="font-heading text-xl font-bold text-forest">Observer notes</h2>
           <p className="mt-1 text-sm text-ink-soft">Notes you took while recording, and anything else you saw. Tap a topic the questions don&rsquo;t ask about to start a note on it.</p>
         </div>
-        <LiveNotes observationId={observation.id} initial={observation.notes ?? []} live prompts />
+        <LiveNotes observationId={observation.id} initial={observation.notes ?? []} live prompts rubric={observation.rubric} />
       </section>
 
       <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-6">
@@ -1164,15 +1186,16 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
       setBusy(false)
     }
   }
-  const setLevel = (code: string, level: 1 | 2 | 3 | 4 | null) => {
+  const setLevel = (code: string, level: number | null) => {
     // Shown at once; saved behind it.
     onChanged({
       ...observation,
       report: {
         ...report,
         components: report.components.map((c) => (c.code === code ? { ...c, level } : c)),
-        planning: report.planning?.map((c) => (c.code === code ? { ...c, level } : c)) ?? null,
-        professional: (report.professional ?? professionalDefaults()).map((c) => (c.code === code ? { ...c, level } : c)),
+        // Domain 1 is Danielson's only, so its levels are 1-4.
+        planning: report.planning?.map((c) => (c.code === code ? { ...c, level: level as 1 | 2 | 3 | 4 | null } : c)) ?? null,
+        professional: (report.professional ?? (report.scale ? [] : professionalDefaults())).map((c) => (c.code === code ? { ...c, level } : c)),
       },
     })
     void saveObservationReport(observation.id, { levels: { [code]: level } }).catch((e: Error) => setError(e.message))
@@ -1184,7 +1207,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         ...report,
         components: report.components.map((c) => (c.code === code ? { ...c, reason: text } : c)),
         planning: report.planning?.map((c) => (c.code === code ? { ...c, explanation: text } : c)) ?? null,
-        professional: (report.professional ?? professionalDefaults()).map((c) => (c.code === code ? { ...c, reason: text } : c)),
+        professional: (report.professional ?? (report.scale ? [] : professionalDefaults())).map((c) => (c.code === code ? { ...c, reason: text } : c)),
       },
     })
     void saveObservationReport(observation.id, { reasons: { [code]: text } }).catch((e: Error) => setError(e.message))

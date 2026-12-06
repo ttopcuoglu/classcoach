@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { professionalDefaults, PROFESSIONAL_DOMAIN, RUBRIC_LEVEL_NAMES, type ObservationComponent, type ObservationProfessional, type ObservationReport, type ObservationSummary } from '../lib/api'
+import { professionalDefaults, PROFESSIONAL_DOMAIN, RUBRIC_LEVEL_NAMES, type ObservationComponent, type ObservationProfessional, type ObservationReport, type ObservationSummary, type RubricScaleLevel } from '../lib/api'
 import { RubricComponentAbout, RubricLevelBadge } from './RubricLevel'
 
 // A classroom observation as the teacher receives it, and as the supervisor
@@ -7,7 +7,25 @@ import { RubricComponentAbout, RubricLevelBadge } from './RubricLevel'
 // the teacher won't get). Each component shows its evidence by source:
 // Observed (the supervisor's answer), Observer notes, From the recording.
 
-type Level = 1 | 2 | 3 | 4 | null
+type Level = number | null
+
+const DANIELSON_SCALE: RubricScaleLevel[] = ([1, 2, 3, 4] as const).map((value) => ({ value, name: RUBRIC_LEVEL_NAMES[value] }))
+
+/// The report's levels, lowest first: the school's own rubric's, or Danielson's four.
+export function reportScale(report: Pick<ObservationReport, 'scale'>): RubricScaleLevel[] {
+  return report.scale?.length ? report.scale : DANIELSON_SCALE
+}
+
+const nameOf = (scale: RubricScaleLevel[], l: number) => scale.find((x) => x.value === l)?.name ?? `Level ${l}`
+
+/// A level on a school's own rubric: its number and name, no Danielson colours or descriptions.
+function ScaleBadge({ level, scale }: { level: Level; scale: RubricScaleLevel[] }) {
+  return (
+    <div className={`mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${level == null ? 'border border-dashed border-hairline text-ink-soft' : 'bg-forest text-white'}`}>
+      {level == null ? 'Not enough evidence' : `Level ${level} · ${nameOf(scale, level)}`}
+    </div>
+  )
+}
 
 function clock(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
@@ -17,7 +35,7 @@ function SourceLabel({ children }: { children: string }) {
   return <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">{children}</p>
 }
 
-function LevelPicker({ value, suggested, onChange }: { value: Level; suggested: Level; onChange: (l: Level) => void }) {
+function LevelPicker({ value, suggested, onChange, scale = DANIELSON_SCALE }: { value: Level; suggested: Level; onChange: (l: Level) => void; scale?: RubricScaleLevel[] }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <label className="flex items-center gap-2 text-sm font-semibold text-forest">
@@ -27,16 +45,16 @@ function LevelPicker({ value, suggested, onChange }: { value: Level; suggested: 
           onChange={(e) => onChange(e.target.value ? (Number(e.target.value) as Level) : null)}
           className="rounded-lg border border-hairline bg-white px-3 py-1.5 text-sm font-medium text-ink focus:border-forest focus:outline-none"
         >
-          {([4, 3, 2, 1] as const).map((l) => (
-            <option key={l} value={l}>
-              Level {l} · {RUBRIC_LEVEL_NAMES[l]}
+          {[...scale].reverse().map((l) => (
+            <option key={l.value} value={l.value}>
+              Level {l.value} · {l.name}
             </option>
           ))}
           <option value="">Not enough evidence</option>
         </select>
       </label>
       <span className="text-xs text-ink-soft">
-        Wivoza suggested {suggested == null ? 'not enough evidence' : `Level ${suggested} · ${RUBRIC_LEVEL_NAMES[suggested]}`}
+        Wivoza suggested {suggested == null ? 'not enough evidence' : `Level ${suggested} · ${nameOf(scale, suggested)}`}
         {value !== suggested ? ' · changed by you' : ''}
       </span>
     </div>
@@ -94,8 +112,11 @@ function ComponentCard({
   combined,
   onLevel,
   onReason,
+  scale,
 }: {
   c: ObservationComponent
+  /** A school's own rubric's levels; missing = Danielson. */
+  scale?: RubricScaleLevel[]
   /** One combined note per component: its sources only behind a toggle on the draft. */
   combined?: boolean
   onLevel?: (level: Level) => void
@@ -169,13 +190,13 @@ function ComponentCard({
         <span className="rounded-md bg-gold px-2 py-0.5 text-xs font-bold text-forest">{c.code}</span>
         <p className="font-heading text-base font-bold text-forest">{c.name}</p>
       </div>
-      <RubricComponentAbout code={c.code} />
+      {!scale && <RubricComponentAbout code={c.code} />}
       {onLevel ? (
         <div className="print:hidden">
-          <LevelPicker value={c.level} suggested={c.suggestedLevel} onChange={onLevel} />
+          <LevelPicker value={c.level} suggested={c.suggestedLevel} onChange={onLevel} scale={scale} />
         </div>
       ) : null}
-      <RubricLevelBadge level={c.level} code={c.code} />
+      {scale ? <ScaleBadge level={c.level} scale={scale} /> : <RubricLevelBadge level={c.level as 1 | 2 | 3 | 4 | null} code={c.code} />}
       {onReason ? (
         <>
           <div className="print:hidden">
@@ -216,7 +237,8 @@ export function observationHeading(o: Pick<ObservationSummary, 'teacherName' | '
 /// The final scoring, from the levels as set: rated components only, by
 /// domain and overall, halves rounding up. Mirrors observationScore in
 /// server/src/lib/observationReport.ts.
-export function observationScore(report: Pick<ObservationReport, 'components' | 'planning' | 'professional'>) {
+export function observationScore(report: Pick<ObservationReport, 'components' | 'planning' | 'professional' | 'scale'>) {
+  const top = reportScale(report).length
   // Domain 4 counts only where the supervisor rated it.
   const all = [...(report.planning ?? []), ...report.components, ...(report.professional ?? []).filter((c) => c.level != null)].map((c) => ({
     domain: c.domain,
@@ -231,20 +253,20 @@ export function observationScore(report: Pick<ObservationReport, 'components' | 
       .map((domain) => ({ domain, average: avg(all.filter((c) => c.domain === domain && c.level != null).map((c) => c.level!)) }))
       .filter((d): d is { domain: string; average: number } => d.average != null),
     average,
-    level: average == null ? null : (Math.min(4, Math.max(1, Math.floor(average + 0.5))) as 1 | 2 | 3 | 4),
+    level: average == null ? null : Math.min(top, Math.max(1, Math.floor(average + 0.5))),
     rated: rated.length,
     of: all.length,
   }
 }
 
-function FinalScoring({ report }: { report: Pick<ObservationReport, 'components' | 'planning' | 'professional'> }) {
+function FinalScoring({ report }: { report: Pick<ObservationReport, 'components' | 'planning' | 'professional' | 'scale'> }) {
   const score = observationScore(report)
   if (score.average == null || score.level == null) return null
   return (
     <div className="rounded-xl border border-forest/20 bg-mint-tint/30 p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Final scoring</p>
       <p className="mt-1 font-heading text-xl font-bold text-forest">
-        {score.average.toFixed(1)} · {RUBRIC_LEVEL_NAMES[score.level]}
+        {score.average.toFixed(1)} · {nameOf(reportScale(report), score.level)}
       </p>
       <p className="text-xs text-ink-soft">
         Average of {score.rated} rated component{score.rated === 1 ? '' : 's'}
@@ -368,12 +390,12 @@ export function ObservationReportView({
           {report.components
             .filter((c) => c.domain === domain)
             .map((c) => (
-              <ComponentCard key={c.code} c={c} combined={report.combined} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} onReason={onReason ? (t) => onReason(c.code, t) : undefined} />
+              <ComponentCard key={c.code} c={c} combined={report.combined} scale={report.scale?.length ? report.scale : undefined} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} onReason={onReason ? (t) => onReason(c.code, t) : undefined} />
             ))}
         </section>
       ))}
 
-      <ProfessionalSection items={report.professional} draft={!!onLevel} onLevel={onLevel} onReason={onReason} />
+      <ProfessionalSection items={report.professional ?? (report.scale ? [] : undefined)} scale={report.scale?.length ? report.scale : undefined} draft={!!onLevel} onLevel={onLevel} onReason={onReason} />
 
       {(closing || report.overall || observationScore(report).average != null) && (
         <section className="flex break-inside-avoid flex-col gap-3 rounded-2xl border border-hairline bg-white p-5 print:border-0 print:p-0">
@@ -390,16 +412,19 @@ export function ObservationReportView({
 }
 
 /// Domain 4 (2026-12-06): the supervisor's own judgement of the teacher's
-/// work outside the lesson. Wivoza never fills it in. On the draft all six
+/// work outside the lesson. Wivoza never fills it in. On the draft all items
 /// are there to fill; whatever is left blank stays out of the printout, the
-/// sent report and the scoring.
+/// sent report and the scoring. On a school's own rubric, the same for every
+/// item the rubric marks as outside the lesson, under its own headings.
 function ProfessionalSection({
   items,
+  scale,
   draft,
   onLevel,
   onReason,
 }: {
   items: ObservationProfessional[] | undefined
+  scale?: RubricScaleLevel[]
   draft: boolean
   onLevel?: (code: string, level: Level) => void
   onReason?: (code: string, text: string) => void
@@ -408,59 +433,70 @@ function ProfessionalSection({
   const filled = (c: ObservationProfessional) => c.level != null || c.reason.trim() !== ''
   const shown = draft ? all : all.filter(filled)
   if (shown.length === 0) return null
+  const levels = scale ?? DANIELSON_SCALE
+  const domains = [...new Set(shown.map((c) => c.domain))]
   return (
-    <section className={`flex flex-col gap-3 ${all.some(filled) ? '' : 'print:hidden'}`}>
-      <div>
-        <h2 className="font-heading text-lg font-bold text-forest">{PROFESSIONAL_DOMAIN}</h2>
-        <p className="text-xs text-ink-soft">
-          {draft
-            ? 'Yours to fill in from what you know of their work beyond this lesson. Wivoza doesn’t rate these; any you leave blank stay out of the report and the final scoring.'
-            : 'From the observer’s own knowledge of your work beyond this lesson.'}
-        </p>
-      </div>
-      {shown.map((c) => (
-        <div key={c.code} id={`component-${c.code}`} className={`scroll-mt-6 rounded-2xl border border-hairline bg-cream-card p-5 ${filled(c) ? '' : 'print:hidden'}`}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-gold px-2 py-0.5 text-xs font-bold text-forest">{c.code}</span>
-            <p className="font-heading text-base font-bold text-forest">{c.name}</p>
-          </div>
-          {onLevel && (
-            <div className="mt-3 print:hidden">
-              <label className="flex items-center gap-2 text-sm font-semibold text-forest">
-                <span className="whitespace-nowrap">Your level</span>
-                <select
-                  value={c.level == null ? '' : String(c.level)}
-                  onChange={(e) => onLevel(c.code, e.target.value ? (Number(e.target.value) as Level) : null)}
-                  className="rounded-lg border border-hairline bg-white px-3 py-1.5 text-sm font-medium text-ink focus:border-forest focus:outline-none"
-                >
-                  <option value="">Not rated</option>
-                  {([4, 3, 2, 1] as const).map((l) => (
-                    <option key={l} value={l}>
-                      Level {l} · {RUBRIC_LEVEL_NAMES[l]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+    <>
+      {domains.map((domain, di) => {
+        const group = shown.filter((c) => c.domain === domain)
+        return (
+          <section key={domain} className={`flex flex-col gap-3 ${group.some(filled) ? '' : 'print:hidden'}`}>
+            <div>
+              <h2 className="font-heading text-lg font-bold text-forest">{domain || PROFESSIONAL_DOMAIN}</h2>
+              {di === 0 && (
+                <p className="text-xs text-ink-soft">
+                  {draft
+                    ? `Yours to fill in from what you know of their work beyond this lesson. Wivoza doesn’t rate ${scale ? 'items a lesson can’t show' : 'these'}; any you leave blank stay out of the report and the final scoring.`
+                    : 'From the observer’s own knowledge of your work beyond this lesson.'}
+                </p>
+              )}
             </div>
-          )}
-          {c.level != null && (
-            <div className={onLevel ? 'hidden print:block' : ''}>
-              <RubricLevelBadge level={c.level} />
-            </div>
-          )}
-          {onReason ? (
-            <>
-              <div className="print:hidden">
-                <CommentEditor value={c.reason} label="Your note" allowEmpty placeholder="Optional. Write what you have seen of this." onSave={(text) => onReason(c.code, text)} />
+            {group.map((c) => (
+              <div key={c.code} id={`component-${c.code}`} className={`scroll-mt-6 rounded-2xl border border-hairline bg-cream-card p-5 ${filled(c) ? '' : 'print:hidden'}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-gold px-2 py-0.5 text-xs font-bold text-forest">{c.code}</span>
+                  <p className="font-heading text-base font-bold text-forest">{c.name}</p>
+                </div>
+                {onLevel && (
+                  <div className="mt-3 print:hidden">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-forest">
+                      <span className="whitespace-nowrap">Your level</span>
+                      <select
+                        value={c.level == null ? '' : String(c.level)}
+                        onChange={(e) => onLevel(c.code, e.target.value ? Number(e.target.value) : null)}
+                        className="rounded-lg border border-hairline bg-white px-3 py-1.5 text-sm font-medium text-ink focus:border-forest focus:outline-none"
+                      >
+                        <option value="">Not rated</option>
+                        {[...levels].reverse().map((l) => (
+                          <option key={l.value} value={l.value}>
+                            Level {l.value} · {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
+                {c.level != null && (
+                  <div className={onLevel ? 'hidden print:block' : ''}>
+                    {scale ? <ScaleBadge level={c.level} scale={scale} /> : <RubricLevelBadge level={c.level as 1 | 2 | 3 | 4} />}
+                  </div>
+                )}
+                {onReason ? (
+                  <>
+                    <div className="print:hidden">
+                      <CommentEditor value={c.reason} label="Your note" allowEmpty placeholder="Optional. Write what you have seen of this." onSave={(text) => onReason(c.code, text)} />
+                    </div>
+                    {c.reason && <p className="mt-3 hidden text-sm text-ink print:block">{c.reason}</p>}
+                  </>
+                ) : (
+                  c.reason && <p className="mt-3 text-sm text-ink">{c.reason}</p>
+                )}
               </div>
-              {c.reason && <p className="mt-3 hidden text-sm text-ink print:block">{c.reason}</p>}
-            </>
-          ) : (
-            c.reason && <p className="mt-3 text-sm text-ink">{c.reason}</p>
-          )}
-        </div>
-      ))}
-    </section>
+            ))}
+          </section>
+        )
+      })}
+    </>
   )
 }
 

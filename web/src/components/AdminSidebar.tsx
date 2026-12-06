@@ -34,6 +34,7 @@ const ICON: Record<AdminPage, IconComponent> = {
   coachingPriorities: TargetIcon,
   people: UserIcon,
   lessonFormat: LessonPlanIcon,
+  observationRubric: ClipboardIcon,
   canvas: GraduationCapIcon,
   organizations: ShieldIcon,
   platformUsers: ShieldIcon,

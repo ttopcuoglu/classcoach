@@ -67,6 +67,7 @@ import { ChatBubbleIcon, LockIcon } from '../components/icons'
 import { CoachingPrioritiesPanel } from '../components/CoachingPrioritiesPanel'
 import { ExploreYourSchool, SchoolFocusCard } from '../components/AdminDashboardTop'
 import { LessonFormatManager } from '../components/LessonFormats'
+import { SchoolRubricPanel } from '../components/SchoolRubricPanel'
 import CanvasInstalls from '../components/CanvasInstalls'
 
 function formatShortDate(iso: string): string {
@@ -301,6 +302,11 @@ export default function AdminDashboard({ onOwnAccountChanged }: { onOwnAccountCh
         {tab === 'lessonFormat' && (
           <CardBoundary key="lessonFormat" title="Lesson Plan Format">
             <LessonFormatPanel />
+          </CardBoundary>
+        )}
+        {tab === 'observationRubric' && (
+          <CardBoundary key="observationRubric" title="Observation Rubric">
+            <SchoolRubricPanel selectedOrgId={selectedOrgId} onOrgChange={handleOrgChange} orgs={orgs} isSuperadmin={isSuperadmin} overview={overview} />
           </CardBoundary>
         )}
         {tab === 'canvas' && (

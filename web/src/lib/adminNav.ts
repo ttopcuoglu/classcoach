@@ -11,6 +11,7 @@ export type AdminPage =
   | 'coachingPriorities'
   | 'people'
   | 'lessonFormat'
+  | 'observationRubric'
   | 'canvas'
   | 'organizations'
   | 'platformUsers'
@@ -49,6 +50,8 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { page: 'people', slug: 'people', label: 'People', group: 'manage' },
   { page: 'supervisorAssignments', slug: 'supervisors', label: 'Supervisor Assignments', group: 'manage' },
   { page: 'lessonFormat', slug: 'lesson-format', label: 'Lesson Plan Format', group: 'settings' },
+  // The school's own observation rubric, instead of Danielson (components/SchoolRubricPanel).
+  { page: 'observationRubric', slug: 'observation-rubric', label: 'Observation Rubric', group: 'settings' },
   { page: 'canvas', slug: 'lms', label: 'LMS Connections', group: 'settings' },
   { page: 'organizations', slug: 'organizations', label: 'Organizations', group: 'internal', superadminOnly: true },
   { page: 'platformUsers', slug: 'platform-users', label: 'Platform users', group: 'internal', superadminOnly: true },
