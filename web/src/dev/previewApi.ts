@@ -2893,6 +2893,7 @@ function previewObservationReport(o: Pick<PreviewObservation, 'answers' | 'notes
     overall:
       'This was a well-run, engaging science lesson. The teacher set up routines that let pairs test solutions with little lost time, and asked questions that pushed students to explain the pattern they found. The clearest next step is to build in a quick check of every pair before the whole-class discussion, so no group falls behind unnoticed. Final scoring: 3.3 on average over 10 rated components, which is Effective overall. By domain: Domain 2: Learning Environments 3.4; Domain 3: Learning Experiences 3.2.' as string | null,
     recordingMissing: !o.hasRecording,
+    combined: true,
     components: [
       c('2a', 'Cultivating Respectful and Affirming Environments', env, 3, 'You saw warm, respectful talk in pairs, and the recording heard encouraging language when a student was unsure.', { observed: answer('2a', 'How did students treat each other and the teacher?', { warm: 'Warm and respectful', mostly: 'Mostly respectful', unkind: 'Some unkind or dismissive moments' }), recording: rec(212, 'Encouraging language', 'I love that you tried that, let’s look at it together.') }),
       c('2b', 'Fostering a Culture for Learning', env, 3, 'You saw most students sticking with the hard part of the lab.', { observed: answer('2b', 'Did students show effort and care about getting it right?', { most: 'Most students', some: 'Some students', few: 'Few students' }) }),

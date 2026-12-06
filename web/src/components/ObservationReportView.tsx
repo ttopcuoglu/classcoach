@@ -75,18 +75,20 @@ export function CommentEditor({ value, label, onSave }: { value: string; label: 
   )
 }
 
-function ComponentCard({ c, onLevel, onReason }: { c: ObservationComponent; onLevel?: (level: Level) => void; onReason?: (text: string) => void }) {
-  return (
-    <div id={`component-${c.code}`} className="scroll-mt-6 rounded-2xl border border-hairline bg-cream-card p-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-md bg-gold px-2 py-0.5 text-xs font-bold text-forest">{c.code}</span>
-        <p className="font-heading text-base font-bold text-forest">{c.name}</p>
-      </div>
-      <RubricComponentAbout code={c.code} />
-      {onLevel ? <LevelPicker value={c.level} suggested={c.suggestedLevel} onChange={onLevel} /> : null}
-      <RubricLevelBadge level={c.level} code={c.code} />
-      {onReason ? <CommentEditor value={c.reason} label="Comment (edit as you like)" onSave={onReason} /> : <p className="mt-3 text-sm text-ink">{c.reason}</p>}
-
+function ComponentCard({
+  c,
+  combined,
+  onLevel,
+  onReason,
+}: {
+  c: ObservationComponent
+  /** One combined note per component: its sources only behind a toggle on the draft. */
+  combined?: boolean
+  onLevel?: (level: Level) => void
+  onReason?: (text: string) => void
+}) {
+  const sources = (
+    <>
       {c.observed && (
         <div className="mt-4 rounded-xl border border-hairline bg-white p-3">
           <SourceLabel>Observed</SourceLabel>
@@ -145,6 +147,39 @@ function ComponentCard({ c, onLevel, onReason }: { c: ObservationComponent; onLe
           <p className="mt-1 text-sm text-ink">{c.nextStep}</p>
         </div>
       )}
+    </>
+  )
+  return (
+    <div id={`component-${c.code}`} className="scroll-mt-6 break-inside-avoid rounded-2xl border border-hairline bg-cream-card p-5 print:border-0 print:bg-white print:p-0 print:py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-md bg-gold px-2 py-0.5 text-xs font-bold text-forest">{c.code}</span>
+        <p className="font-heading text-base font-bold text-forest">{c.name}</p>
+      </div>
+      <RubricComponentAbout code={c.code} />
+      {onLevel ? (
+        <div className="print:hidden">
+          <LevelPicker value={c.level} suggested={c.suggestedLevel} onChange={onLevel} />
+        </div>
+      ) : null}
+      <RubricLevelBadge level={c.level} code={c.code} />
+      {onReason ? (
+        <>
+          <div className="print:hidden">
+            <CommentEditor value={c.reason} label={combined ? 'Note to the teacher (edit as you like)' : 'Comment (edit as you like)'} onSave={onReason} />
+          </div>
+          <p className="mt-3 hidden whitespace-pre-line text-sm text-ink print:block">{c.reason}</p>
+        </>
+      ) : (
+        <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink">{c.reason}</p>
+      )}
+      {!combined ? (
+        sources
+      ) : onReason ? (
+        <details className="mt-3 print:hidden">
+          <summary className="cursor-pointer text-xs font-semibold text-ink-soft hover:text-forest">What this note was written from (only you see this)</summary>
+          {sources}
+        </details>
+      ) : null}
     </div>
   )
 }
@@ -216,6 +251,7 @@ export function ObservationReportView({
   onReason,
   closing,
   showComments = true,
+  printButton = true,
 }: {
   observation: Pick<ObservationSummary, 'teacherName' | 'lessonTitle' | 'subject' | 'gradeLevel' | 'observedAt' | 'durationSec'>
   report: ObservationReport
@@ -226,6 +262,8 @@ export function ObservationReportView({
   /** The supervisor's draft: their editor for the closing paragraph. */
   closing?: ReactNode
   showComments?: boolean
+  /** The draft puts its own beside Send, at the very end. */
+  printButton?: boolean
 }) {
   const domains = [...new Set(report.components.map((c) => c.domain))]
   return (
@@ -312,18 +350,33 @@ export function ObservationReportView({
           {report.components
             .filter((c) => c.domain === domain)
             .map((c) => (
-              <ComponentCard key={c.code} c={c} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} onReason={onReason ? (t) => onReason(c.code, t) : undefined} />
+              <ComponentCard key={c.code} c={c} combined={report.combined} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} onReason={onReason ? (t) => onReason(c.code, t) : undefined} />
             ))}
         </section>
       ))}
 
       {(closing || report.overall || observationScore(report).average != null) && (
-        <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5">
+        <section className="flex break-inside-avoid flex-col gap-3 rounded-2xl border border-hairline bg-white p-5 print:border-0 print:p-0">
           <h2 className="font-heading text-lg font-bold text-forest">Summary of the evaluation</h2>
-          {closing ?? (report.overall && <p className="whitespace-pre-line text-sm leading-relaxed text-ink">{report.overall}</p>)}
+          {closing && <div className="print:hidden">{closing}</div>}
+          {report.overall && <p className={`whitespace-pre-line text-sm leading-relaxed text-ink ${closing ? 'hidden print:block' : ''}`}>{report.overall}</p>}
           <FinalScoring report={report} />
         </section>
       )}
+
+      {printButton && <PrintButton />}
+    </div>
+  )
+}
+
+/// The browser's print dialog, where Save as PDF lives. Editing controls are
+/// hidden on paper; the notes print as text.
+export function PrintButton() {
+  return (
+    <div className="print:hidden">
+      <button type="button" onClick={() => window.print()} className="rounded-xl border border-hairline bg-white px-4 py-2.5 text-sm font-semibold text-forest hover:bg-cream">
+        Print or save as PDF
+      </button>
     </div>
   )
 }

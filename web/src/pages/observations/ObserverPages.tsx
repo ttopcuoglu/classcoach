@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { CommentEditor, ObservationReportView, observationHeading } from '../../components/ObservationReportView'
+import { CommentEditor, ObservationReportView, observationHeading, PrintButton } from '../../components/ObservationReportView'
 import { ObservationWalkthrough } from '../walkthroughs/WalkthroughPages'
 import { ObservationLessonReport } from '../AudioCoaching'
 import { TeacherBox, type TeacherPick } from '../../components/SchoolTeacherBox'
@@ -1189,7 +1189,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-hairline px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-hairline px-4 py-3 print:hidden">
         <p className="min-w-0 flex-1 text-sm text-ink-soft">Draft. Only you can see it until you send it. Wivoza suggested each level; set your own where you disagree.</p>
         <button type="button" className={`${btnSecondary} shrink-0`} onClick={onEdit}>
           Edit notes and answers
@@ -1197,7 +1197,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
       </div>
 
       {!observation.teacherId && (
-        <section className="flex flex-col gap-3 rounded-2xl border border-gold/50 bg-gold-tint/30 p-5">
+        <section className="flex flex-col gap-3 rounded-2xl border border-gold/50 bg-gold-tint/30 p-5 print:hidden">
           <p className="text-sm text-ink">
             <b>{observation.teacherName}</b> isn&rsquo;t linked to a Wivoza account. Choose them from your school to send the report.
           </p>
@@ -1216,11 +1216,16 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         onLevel={setLevel}
         onReason={setReason}
         showComments={false}
+        printButton={false}
         closing={<OverallEditor observation={observation} onChanged={onChanged} onError={setError} />}
       />
 
-      <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5">
-        <h2 className="font-heading text-lg font-bold text-forest">Your comments to {observation.teacherName}</h2>
+      <section className={`flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5 print:border-0 print:p-0 ${comments.trim() ? '' : 'print:hidden'}`}>
+        <h2 className="font-heading text-lg font-bold text-forest">
+          <span className="print:hidden">Your comments to {observation.teacherName}</span>
+          <span className="hidden print:inline">Observer&rsquo;s comments</span>
+        </h2>
+        <p className="hidden whitespace-pre-line text-sm text-ink print:block">{comments}</p>
         <textarea
           value={comments}
           onChange={(e) => setComments(e.target.value)}
@@ -1228,11 +1233,11 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
           rows={5}
           maxLength={3000}
           placeholder="What went well, what to work on next, and a question for your follow-up conversation."
-          className={input}
+          className={`${input} print:hidden`}
         />
       </section>
 
-      <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5">
+      <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5 print:hidden">
         <h2 className="font-heading text-lg font-bold text-forest">Lesson plan</h2>
         <PlanBox observation={observation} onChanged={onChanged} />
         <div>
@@ -1251,8 +1256,8 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         </div>
       </section>
 
-      {error && <p className="text-sm text-terracotta-600">{error}</p>}
-      <div className="flex flex-wrap gap-3">
+      {error && <p className="text-sm text-terracotta-600 print:hidden">{error}</p>}
+      <div className="flex flex-wrap gap-3 print:hidden">
         <button
           type="button"
           disabled={busy || !observation.teacherId}
@@ -1265,6 +1270,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         >
           Send to {observation.teacherName}
         </button>
+        <PrintButton />
         <button
           type="button"
           disabled={busy}

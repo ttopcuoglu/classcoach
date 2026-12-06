@@ -3255,6 +3255,8 @@ export type ObservationReport = {
   comments: string | null
   /** The closing paragraph: the whole evaluation and its final scoring. */
   overall?: string | null
+  /** One combined note per component (its reason), written to the teacher. */
+  combined?: boolean
   recordingMissing: boolean
 }
 export type ObservationSummary = {

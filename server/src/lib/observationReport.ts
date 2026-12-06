@@ -185,6 +185,9 @@ export type ObservationReport = {
   /// (2026-12-05). Written from the levels as set; the observer can edit it
   /// or have it written again after changing levels.
   overall?: string | null
+  /// Each component carries one combined note (its reason) written as the
+  /// supervisor to the teacher; its sources are kept for the observer only.
+  combined?: boolean
   /// No usable recording: the report rests on what was seen and the plan.
   recordingMissing: boolean
 }
@@ -244,7 +247,7 @@ ${input.contentNotes?.length ? '- CONTENT SPECIALIST: Wivoza\'s subject-matter n
 How to weigh them:
 - For what can only be seen (2a body language and peer interactions, 2c routines and materials, 2d nonverbal behavior, 2e the room, 3c who was working, 3d student work), the supervisor's answer and notes carry the most weight.
 - For what can be heard (3a explanations, 3b questioning, 3d spoken checks and feedback), the recording carries the most weight, with the supervisor's answer adding what audio missed.
-- When the recording and what the supervisor saw point different ways, do not average them. Say so in <disagreement> in one sentence, and lean the level toward the source that can actually see or hear that part of the component.
+- When the recording and what the supervisor saw point different ways, do not average them. Say so in one sentence of the note, and lean the level toward the source that can actually see or hear that part of the component.
 - "Not observed" is not evidence either way.
 - For 3b, pair and group talk rarely reaches the microphone: a quiet recording is not evidence that students weren't discussing. Use the notes when they describe it.
 
@@ -257,9 +260,10 @@ Rules:
 - Give a level only when at least one source bears on the component (a cited moment, a cited note, or an answer that is evidence). Otherwise the level is not_enough. That is better than a guess.
 ${LEAN_POSITIVE_RULE}
 ${OBSERVATION_LEAN_HIGHER_RULE}
-- Never put a level number or a level word (${levelWords}, unsatisfactory, basic, proficient, distinguished, effective) in <reason>, <disagreement> or <next_step>.
-- <reason> is one combined explanation that brings together every source bearing on the component: what the supervisor noted (notes and closing note), their answer to the question, what Wivoza heard in the recording${input.contentNotes?.length ? ', and the Content Specialist notes where they touch it' : ''}. Name each source plainly, for example "You noted pairs stayed on task, and you answered that most students were participating. In the recording, most questions asked students to explain their thinking." Start with what went well.
-- Write to the supervisor about the teacher, in the third person ("the teacher"). Never name or describe an individual student.
+- Never put a level number or a level word (${levelWords}, unsatisfactory, basic, proficient, distinguished, effective) in <note>.
+- Each <note> is the one note the teacher reads for that component, so it carries everything: write it AS the supervisor, to the teacher ("I saw...", "you..."). Weave into one paragraph what I saw and wrote down, my answer to the question, what the recording caught${input.contentNotes?.length ? ', and the Content Specialist\'s read where it touches this component' : ''}. Quote the recording only when a short quote helps, at most two, in quotation marks. Mostly what went well. End with one small, concrete next step as the last sentence, beginning "One thing to try:". Never mention "the supervisor", "Wivoza", "the sources" or note numbers.
+- Never name or describe an individual student, and never quote a stand-in name like Student-A.
+- <about> and <plan_vs_lesson> describe the lesson in the third person.
 
 The components:
 ${defs.map((d) => `${d.code} ${d.name}: from audio, look only at ${d.listensFor}.`).join('\n')}
@@ -292,9 +296,7 @@ Then for every component above, in order, exactly one block:
 <recording>up to 3 moment numbers, comma-separated, or none</recording>
 <notes>note numbers such as N2, N5, or none</notes>
 ${input.contentNotes?.length ? '<content>Content Specialist note numbers such as C1, C3, or none</content>\n' : ''}<level>1, 2, 3, 4, or not_enough</level>
-<reason>The combined explanation: 3-4 sentences (90 words at most) bringing together the observer's notes, their answer, the recording${input.contentNotes?.length ? ' and the Content Specialist notes' : ''}, as many as bear on this component. Mostly what went well; what to grow belongs in <next_step>.</reason>
-<disagreement>one sentence, or none</disagreement>
-<next_step>one small, concrete practice for the teacher to try (30 words at most), or none if the evidence is too thin</next_step>
+<note>One paragraph, 4-6 sentences (130 words at most), ending "One thing to try: ...". If there is not enough to judge, one sentence saying what I didn't get to see, and no next step.</note>
 </component>
 
 Use moment, note and Content Specialist numbers only inside <recording>, <notes> and <content>; never write them anywhere else. Don't invent a moment, a note or a detail. Plain text only, no markdown.
@@ -365,7 +367,9 @@ export function parseObservationReport(
       domain: def.domain,
       suggestedLevel: level,
       level,
-      reason: noneToNull(block ? extractTag(block, 'reason') : null) ?? 'There was too little from the recording, your answers or your notes to judge this component.',
+      // One combined note per component since 2026-12-06 (<note>); drafts
+      // written before keep their separate reason, disagreement and next step.
+      reason: noneToNull(block ? (extractTag(block, 'note') ?? extractTag(block, 'reason')) : null) ?? 'I didn’t see enough of this in the visit to judge it.',
       observed: question && option ? { question: question.text, answer: option.label } : null,
       notes,
       recording,
@@ -387,6 +391,7 @@ export function parseObservationReport(
     comments: null,
     overall: null,
     recordingMissing: input.recordingMissing,
+    combined: true,
   }
 }
 
@@ -456,9 +461,10 @@ ${scoring}
 
 Write one paragraph of 5-7 sentences (150 words at most):
 - Start with the overall picture of the lesson and its clearest strengths, by name of the practice (not component codes).
+- The component notes above are written to the teacher; write this paragraph the same way.
 - Then the one or two areas to grow, framed as next steps.
 - End with the final scoring exactly as given above: the overall average and its level, and the domain averages. Use these numbers only; never work out your own.
-- Write to the supervisor about the teacher, in the third person ("the teacher" or their name). Warm, professional, specific. Never name or describe an individual student.
+- Write it AS the supervisor, to the teacher ("I", "you"). Warm, professional, specific. Never name or describe an individual student.
 
 Return only the paragraph inside <overall></overall>. Plain text only, no markdown.
 ${input.sharedRules}`

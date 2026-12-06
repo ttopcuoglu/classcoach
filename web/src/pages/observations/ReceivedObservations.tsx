@@ -95,9 +95,10 @@ function One({ id }: { id: string }) {
       {o?.report && (
         <>
           <Header title={o.lessonTitle || 'Observed lesson'} blurb={`Observed by ${o.observerName}. ${observationHeading({ ...o, teacherName: '', lessonTitle: null }).replace(/^ · /, '')}.`} />
-          <p className="rounded-xl border border-dashed border-hairline px-4 py-3 text-xs text-ink-soft">
-            Each level was set by your observer. The evidence shows where it came from: what they observed, the notes they took, and what Wivoza heard in the
-            recording.
+          <p className="rounded-xl border border-dashed border-hairline px-4 py-3 text-xs text-ink-soft print:hidden">
+            {o.report?.combined
+              ? 'Each level and note was set by your observer, from what they saw and noted in your class and what Wivoza heard in the recording.'
+              : 'Each level was set by your observer. The evidence shows where it came from: what they observed, the notes they took, and what Wivoza heard in the recording.'}
           </p>
           <LessonTabs id={o.id} hasLesson={!!o.hasLesson}>
             <ObservationReportView observation={o} report={o.report} />

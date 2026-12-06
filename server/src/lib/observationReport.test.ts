@@ -137,7 +137,7 @@ test('the final scoring: rated components only, by domain, halves round up', () 
 
 test('Content Specialist notes are a source: cited ones count as evidence and never leak their numbers', () => {
   const reply = componentDefs()
-    .map((d) => `<component><code>${d.code}</code><recording>none</recording><notes>none</notes><content>${d.code === '3a' ? 'C1' : 'none'}</content><level>${d.code === '3a' ? 4 : 3}</level><reason>From (C1, C2) the explanation was accurate.</reason><disagreement>none</disagreement><next_step>none</next_step></component>`)
+    .map((d) => `<component><code>${d.code}</code><recording>none</recording><notes>none</notes><content>${d.code === '3a' ? 'C1' : 'none'}</content><level>${d.code === '3a' ? 4 : 3}</level><note>From (C1, C2) the explanation was accurate.</note></component>`)
     .join('')
   const report = parseObservationReport(`<about>A lesson.</about>${reply}`, {
     items: [],
@@ -166,5 +166,7 @@ test('Content Specialist notes are a source: cited ones count as evidence and ne
   assert.match(prompt, /C1 \(1:00, Accurate\) Ions explained correctly\./)
   assert.match(prompt, /Lean high\. 3 is the starting point/)
   assert.match(prompt, /Never go lower because the recording heard little/)
-  assert.match(prompt, /one combined explanation/)
+  assert.match(prompt, /write it AS the supervisor, to the teacher/)
+  assert.match(prompt, /One thing to try:/)
+  assert.equal(report.combined, true)
 })
