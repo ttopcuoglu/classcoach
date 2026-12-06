@@ -2472,7 +2472,7 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       } else if (method === 'DELETE') target.notes = list.filter((x) => x.id !== noteRoute[2])
       return { notes: target.notes ?? [] }
     }
-    const one = route.match(/^\/api\/observations\/([\w-]+)(?:\/(audio|plan|answers|generate|report|send))?$/)
+    const one = route.match(/^\/api\/observations\/([\w-]+)(?:\/(audio|plan|answers|generate|report|send|overall))?$/)
     const o = one ? previewObservations.find((x) => x.id === one[1]) : undefined
     if (!one || !o) return null
     const action = one[2]
@@ -2518,11 +2518,20 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
     }
     if (action === 'report' && o.report) {
       const levels = (body.levels ?? {}) as Record<string, number | null>
+      const reasons = (body.reasons ?? {}) as Record<string, string>
       o.report = {
         ...o.report,
-        components: o.report.components.map((c) => (c.code in levels ? { ...c, level: levels[c.code] } : c)),
+        components: o.report.components.map((c) => ({
+          ...c,
+          ...(c.code in levels ? { level: levels[c.code] } : {}),
+          ...(reasons[c.code]?.trim() ? { reason: reasons[c.code].trim() } : {}),
+        })),
         comments: 'comments' in body ? String(body.comments ?? '') || null : o.report.comments,
+        overall: 'overall' in body ? String(body.overall ?? '') || null : o.report.overall,
       }
+    }
+    if (action === 'overall' && o.report) {
+      o.report = { ...o.report, overall: `${o.report.overall ?? ''} (Written again from your levels.)`.trim() }
     }
     if (action === 'send') {
       o.status = 'sent'
@@ -2881,6 +2890,8 @@ function previewObservationReport(o: Pick<PreviewObservation, 'answers' | 'notes
     planVsLesson: null as string | null,
     planning: null,
     comments: null as string | null,
+    overall:
+      'This was a well-run, engaging science lesson. The teacher set up routines that let pairs test solutions with little lost time, and asked questions that pushed students to explain the pattern they found. The clearest next step is to build in a quick check of every pair before the whole-class discussion, so no group falls behind unnoticed. Final scoring: 3.3 on average over 10 rated components, which is Effective overall. By domain: Domain 2: Learning Environments 3.4; Domain 3: Learning Experiences 3.2.' as string | null,
     recordingMissing: !o.hasRecording,
     components: [
       c('2a', 'Cultivating Respectful and Affirming Environments', env, 3, 'You saw warm, respectful talk in pairs, and the recording heard encouraging language when a student was unsure.', { observed: answer('2a', 'How did students treat each other and the teacher?', { warm: 'Warm and respectful', mostly: 'Mostly respectful', unkind: 'Some unkind or dismissive moments' }), recording: rec(212, 'Encouraging language', 'I love that you tried that, let’s look at it together.') }),
@@ -2888,7 +2899,7 @@ function previewObservationReport(o: Pick<PreviewObservation, 'answers' | 'notes
       c('2c', 'Maintaining Purposeful Environments', env, 2, 'You noted some lost time handing out materials; the recording heard clear directions for each step.', { observed: answer('2c', 'How did routines, transitions and materials run?', { smooth: 'Smoothly, students ran them', mostly: 'Mostly smooth, some lost time', lost: 'Frequent lost time' }), recording: rec(140, 'How an activity was set up', 'With your partner, you have four minutes to test all four cups.'), nextStep: 'Put lab materials on each table before class so pairs can start the moment directions end.' }),
       c('2d', 'Supporting Positive Student Behavior', env, 3, 'You saw students respond quickly to nonverbal cues; only one brief redirection was heard.', { observed: answer('2d', 'How did students respond to expectations?', { self: 'Students managed themselves', cues: 'Responded quickly to cues', repeated: 'Needed repeated redirection' }) }),
       c('2e', 'Organizing Spaces for Learning', env, 3, 'From your answer and note: the room was arranged for pair lab work and the walls showed this unit.', { observed: answer('2e', 'Did the room support the lesson?', { yes: 'Yes, clearly', partly: 'Partly', no: 'Not really' }) }),
-      c('3a', 'Communicating About Purpose and Content', exp, 3, 'The goal was stated at the start, and students could explain what they were learning when you asked.', { observed: answer('3a', 'Could students explain what they were learning and why?', { clearly: 'Clearly', partly: 'Partly', no: 'Not really', not_asked: 'I didn’t ask' }), recording: rec(35, 'Stated learning goal', 'Our goal for today is to explain why some solutions conduct electricity.') }),
+      c('3a', 'Communicating About Purpose and Content', exp, 3, 'The goal was stated at the start, and students could explain what they were learning when you asked.', { observed: answer('3a', 'Could students explain what they were learning and why?', { clearly: 'Clearly', partly: 'Partly', no: 'Not really', not_asked: 'I didn’t ask' }), recording: rec(35, 'Stated learning goal', 'Our goal for today is to explain why some solutions conduct electricity.'), contentNotes: [{ label: 'Accurate and clear', text: 'The explanation of ions carrying charge was accurate and pitched well for grade 8.' }] }),
       c('3b', 'Using Questioning and Discussion Techniques', exp, 3, 'From the recording, most questions asked students to explain; you saw most pairs discussing the content.', { observed: answer('3b', 'Were students discussing the content with each other?', { most: 'Most groups', some: 'Some groups', few: 'Few groups', none: 'No pair or group work' }), recording: rec(426, 'Question asking students to explain or reason', 'Why do you think the salt water lit the bulb and the sugar water didn’t?'), disagreement: o.hasRecording ? 'The recording heard little pair talk, but you saw most pairs discussing; pair talk rarely reaches the microphone.' : null }),
       c('3c', 'Engaging Students in Learning', exp, 3, 'You saw most students actively working during the lab.', { observed: answer('3c', 'About how many students were actively thinking and working?', { all: 'All or almost all', most: 'Most', half: 'About half', few: 'Few' }) }),
       c('3d', 'Using Assessment for Learning', exp, 2, 'The recording heard one whole-class check; you saw some students getting it from their data tables.', { observed: answer('3d', 'How many students were getting it?', { most: 'Most', some: 'Some', few: 'Few', not_seen: 'I didn’t see student work' }), recording: rec(905, 'Check for understanding (whole class)', 'Thumbs up if that makes sense.'), nextStep: 'Swap the thumbs-up for a one-sentence written prediction you can scan as you walk the room.' }),

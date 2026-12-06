@@ -167,6 +167,8 @@ export type ObservationComponent = {
   /// Where the recording and what was seen point different ways.
   disagreement: string | null
   nextStep: string | null
+  /// The Content Specialist notes the comment draws on (2026-12-05).
+  contentNotes?: { label: string; text: string }[]
 }
 
 export type ObservationReport = {
@@ -179,6 +181,10 @@ export type ObservationReport = {
   components: ObservationComponent[]
   /// The supervisor's overall comments, written before sending.
   comments: string | null
+  /// The closing paragraph: the whole evaluation and its final scoring
+  /// (2026-12-05). Written from the levels as set; the observer can edit it
+  /// or have it written again after changing levels.
+  overall?: string | null
   /// No usable recording: the report rests on what was seen and the plan.
   recordingMissing: boolean
 }
@@ -196,10 +202,22 @@ function clock(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
 }
 
+/// A Content Specialist note on the lesson, as the observation reads it.
+export type ObservationContentNote = { label: string; text: string; timestampSec: number }
+
+/// Observations lean high (the user, 2026-12-05), on top of LEAN_POSITIVE_RULE.
+export const OBSERVATION_LEAN_HIGHER_RULE = [
+  '- Lean high. 3 is the starting point for any component the sources show at all. Give 4 when students carried part of it anywhere in the sources (they ran a routine, built on an idea, explained their thinking, checked their own work), even briefly.',
+  '- When the supervisor\'s answer for a component is the positive one (smoothly, warm and respectful, most or all students, yes), give 3 or 4.',
+  '- Go below 3 only when the supervisor\'s own answer or notes point lower, or the recording shows something working against the component. Never go lower because the recording heard little of something: the supervisor\'s phone misses much of a lesson, so a low count (few questions, no spoken checks) is not evidence that it didn\'t happen. A missed opportunity is a next step, not a reason to lower the level.',
+].join('\n')
+
 export function buildObservationPrompt(input: {
   evidence: { items: RubricEvidenceItem[]; facts: string[] }
   answers: Record<string, string>
   notes: ObservationNote[]
+  /// The Content Specialist notes on the lesson, when the recording has them.
+  contentNotes?: ObservationContentNote[]
   closingNote: string | null
   plan: PlanSection[] | null
   context: { subject: string | null; grade: string | null; lessonTitle: string | null; durationSec: number | null }
@@ -222,7 +240,7 @@ Your sources, and what each can show:
 - OBSERVED: the supervisor's answers to five questions about what audio can't capture. Classroom management speaks to both 2c and 2d. 2b, 3a, 3b and 3e have no question: for those, rely on the recording and the notes.
 - NOTES: what the supervisor wrote while observing, numbered N1, N2..., with the minute they were written.
 - CLOSING NOTE: anything else the supervisor saw.
-${input.plan ? '- PLAN: the teacher\'s lesson plan, used here only to compare what was planned with what happened.\n' : ''}
+${input.contentNotes?.length ? '- CONTENT SPECIALIST: Wivoza\'s subject-matter notes on the lesson, numbered C1, C2..., about the accuracy and clarity of the content taught. They bear most on 3a (communicating with students), 3b (questioning) and 3d (feedback).\n' : ''}${input.plan ? '- PLAN: the teacher\'s lesson plan, used here only to compare what was planned with what happened.\n' : ''}
 How to weigh them:
 - For what can only be seen (2a body language and peer interactions, 2c routines and materials, 2d nonverbal behavior, 2e the room, 3c who was working, 3d student work), the supervisor's answer and notes carry the most weight.
 - For what can be heard (3a explanations, 3b questioning, 3d spoken checks and feedback), the recording carries the most weight, with the supervisor's answer adding what audio missed.
@@ -238,8 +256,9 @@ The levels, judged on this one lesson:
 Rules:
 - Give a level only when at least one source bears on the component (a cited moment, a cited note, or an answer that is evidence). Otherwise the level is not_enough. That is better than a guess.
 ${LEAN_POSITIVE_RULE}
+${OBSERVATION_LEAN_HIGHER_RULE}
 - Never put a level number or a level word (${levelWords}, unsatisfactory, basic, proficient, distinguished, effective) in <reason>, <disagreement> or <next_step>.
-- <reason> names its sources plainly, for example "From the recording, most questions asked students to explain; you noted pairs stayed on task."
+- <reason> is one combined explanation that brings together every source bearing on the component: what the supervisor noted (notes and closing note), their answer to the question, what Wivoza heard in the recording${input.contentNotes?.length ? ', and the Content Specialist notes where they touch it' : ''}. Name each source plainly, for example "You noted pairs stayed on task, and you answered that most students were participating. In the recording, most questions asked students to explain their thinking." Start with what went well.
 - Write to the supervisor about the teacher, in the third person ("the teacher"). Never name or describe an individual student.
 
 The components:
@@ -250,7 +269,7 @@ ${answerLines}
 
 NOTES:
 ${noteLines || '- None.'}
-
+${input.contentNotes?.length ? `\nCONTENT SPECIALIST:\n${input.contentNotes.map((n, i) => `C${i + 1} (${clock(n.timestampSec)}, ${n.label}) ${n.text}`).join('\n')}\n` : ''}
 CLOSING NOTE:
 ${input.closingNote?.trim() || '- None.'}
 
@@ -272,19 +291,20 @@ Then for every component above, in order, exactly one block:
 <code>2a</code>
 <recording>up to 3 moment numbers, comma-separated, or none</recording>
 <notes>note numbers such as N2, N5, or none</notes>
-<level>1, 2, 3, 4, or not_enough</level>
-<reason>1-2 sentences (45 words at most) naming the sources behind the level.</reason>
+${input.contentNotes?.length ? '<content>Content Specialist note numbers such as C1, C3, or none</content>\n' : ''}<level>1, 2, 3, 4, or not_enough</level>
+<reason>The combined explanation: 3-4 sentences (90 words at most) bringing together the observer's notes, their answer, the recording${input.contentNotes?.length ? ' and the Content Specialist notes' : ''}, as many as bear on this component. Mostly what went well; what to grow belongs in <next_step>.</reason>
 <disagreement>one sentence, or none</disagreement>
 <next_step>one small, concrete practice for the teacher to try (30 words at most), or none if the evidence is too thin</next_step>
 </component>
 
-Use moment and note numbers only inside <recording> and <notes>; never write them anywhere else. Don't invent a moment, a note or a detail. Plain text only, no markdown.
+Use moment, note and Content Specialist numbers only inside <recording>, <notes> and <content>; never write them anywhere else. Don't invent a moment, a note or a detail. Plain text only, no markdown.
 ${input.sharedRules}`
 }
 
-function parseRefs(raw: string | null, prefix: '' | 'N', max: number): number[] {
+function parseRefs(raw: string | null, prefix: '' | 'N' | 'C', max: number): number[] {
   const out: number[] = []
-  for (const m of (raw ?? '').matchAll(prefix ? /N\s*(\d+)/gi : /\d+/g)) {
+  const pattern = prefix === 'N' ? /N\s*(\d+)/gi : prefix === 'C' ? /C\s*(\d+)/gi : /\d+/g
+  for (const m of (raw ?? '').matchAll(pattern)) {
     const i = Number(m[1] ?? m[0]) - 1
     if (i >= 0 && i < max && !out.includes(i)) out.push(i)
     if (out.length >= 3) break
@@ -294,7 +314,16 @@ function parseRefs(raw: string | null, prefix: '' | 'N', max: number): number[] 
 
 function noneToNull(text: string | null): string | null {
   const t = text?.trim()
-  return t && !/^none\.?$/i.test(t) ? stripMomentReferences(t.replace(/\bN\d+\b/g, '').replace(/\s{2,}/g, ' ').trim()) : null
+  if (!t || /^none\.?$/i.test(t)) return null
+  // Note numbers are ours: removed, with the brackets and commas they leave.
+  const cleaned = t
+    .replace(/\b[NC]\d+\b/g, '')
+    .replace(/\(\s*[,;\s]*\)/g, '')
+    .replace(/\s+([,.;:])/g, '$1')
+    .replace(/,\s*,/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  return stripMomentReferences(cleaned)
 }
 
 /// Fail closed: a level needs a cited moment, a cited note, or an answer that
@@ -302,7 +331,14 @@ function noneToNull(text: string | null): string | null {
 /// enough evidence".
 export function parseObservationReport(
   text: string,
-  input: { items: RubricEvidenceItem[]; answers: Record<string, string>; notes: ObservationNote[]; recordingMissing: boolean; planning: PlanningComponent[] | null },
+  input: {
+    items: RubricEvidenceItem[]
+    answers: Record<string, string>
+    notes: ObservationNote[]
+    contentNotes?: ObservationContentNote[]
+    recordingMissing: boolean
+    planning: PlanningComponent[] | null
+  },
 ): ObservationReport | null {
   const blocks = new Map<string, string>()
   for (const block of text.match(/<component>[\s\S]*?<\/component>/g) ?? []) {
@@ -319,7 +355,8 @@ export function parseObservationReport(
     // A note the supervisor tagged with this component always sits with it.
     for (const n of input.notes) if (n.code === def.code && !notes.includes(n)) notes.push(n)
     notes.sort((a, b) => a.atSec - b.atSec)
-    const hasEvidence = recording.length > 0 || notes.length > 0 || (option != null && !option.noEvidence)
+    const content = block ? parseRefs(extractTag(block, 'content'), 'C', input.contentNotes?.length ?? 0).map((i) => input.contentNotes![i]) : []
+    const hasEvidence = recording.length > 0 || notes.length > 0 || content.length > 0 || (option != null && !option.noEvidence)
     const raw = block ? extractTag(block, 'level')?.trim().match(/^[1-4]\b/) : null
     const level = hasEvidence && raw ? (Number(raw[0]) as RubricLevel) : null
     components.push({
@@ -334,6 +371,7 @@ export function parseObservationReport(
       recording,
       disagreement: block ? noneToNull(extractTag(block, 'disagreement')) : null,
       nextStep: block ? noneToNull(extractTag(block, 'next_step')) : null,
+      ...(content.length ? { contentNotes: content.map((n) => ({ label: n.label, text: n.text })) } : {}),
     })
   }
   if (blocks.size < 7) return null
@@ -347,6 +385,86 @@ export function parseObservationReport(
     planning: input.planning,
     components,
     comments: null,
+    overall: null,
     recordingMissing: input.recordingMissing,
   }
+}
+
+// ---- the closing paragraph and the final scoring ----
+
+export type ObservationScore = {
+  domains: { domain: string; average: number; rated: number; of: number }[]
+  /// Over every rated component, Domain 1 included when the plan was read.
+  average: number | null
+  /// The average rounded to a level, halves up (3.5 is 4).
+  level: RubricLevel | null
+  rated: number
+  of: number
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10
+
+/// The final scoring, from the levels as the observer set them. Components
+/// left at "not enough evidence" don't count either way. Mirrored in
+/// web/src/components/ObservationReportView.tsx.
+export function observationScore(report: Pick<ObservationReport, 'components' | 'planning'>): ObservationScore {
+  const all = [
+    ...(report.planning ?? []).map((c) => ({ domain: c.domain, level: c.level })),
+    ...report.components.map((c) => ({ domain: c.domain, level: c.level })),
+  ]
+  const domains = [...new Set(all.map((c) => c.domain))].map((domain) => {
+    const levels = all.filter((c) => c.domain === domain)
+    const rated = levels.flatMap((c) => (c.level == null ? [] : [c.level]))
+    return { domain, average: rated.length ? round1(rated.reduce((a, b) => a + b, 0) / rated.length) : 0, rated: rated.length, of: levels.length }
+  })
+  const rated = all.flatMap((c) => (c.level == null ? [] : [c.level]))
+  const average = rated.length ? round1(rated.reduce((a, b) => a + b, 0) / rated.length) : null
+  return {
+    domains: domains.filter((d) => d.rated > 0),
+    average,
+    level: average == null ? null : (Math.min(4, Math.max(1, Math.floor(average + 0.5))) as RubricLevel),
+    rated: rated.length,
+    of: all.length,
+  }
+}
+
+/// The closing paragraph: the whole evaluation pulled together, ending on the
+/// final scoring. Written from the report as it stands, the observer's levels
+/// and comments included.
+export function buildOverallPrompt(input: {
+  report: ObservationReport
+  teacherName: string
+  lesson: string | null
+  sharedRules: string
+}): string {
+  const score = observationScore(input.report)
+  const lines = [
+    ...(input.report.planning ?? []).map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.explanation ?? ''}`),
+    ...input.report.components.map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.reason}${c.nextStep ? ` Next step: ${c.nextStep}` : ''}`),
+  ]
+  const scoring = score.average == null
+    ? 'No component was rated.'
+    : `Final scoring: ${score.average.toFixed(1)} on average over ${score.rated} rated components, which is ${RUBRIC_LEVEL_NAMES[score.level!]} overall. By domain: ${score.domains.map((d) => `${d.domain} ${d.average.toFixed(1)}`).join('; ')}.`
+  return `You are helping a school supervisor finish a classroom observation of ${input.teacherName}${input.lesson ? ` (${input.lesson})` : ''} through the Danielson Framework for Teaching. Write the closing paragraph of the evaluation.
+
+The evaluation, component by component, with the supervisor's final levels:
+${lines.join('\n')}
+${input.report.about ? `\nThe lesson: ${input.report.about}` : ''}
+${input.report.comments ? `\nThe supervisor's own comments: ${input.report.comments}` : ''}
+
+${scoring}
+
+Write one paragraph of 5-7 sentences (150 words at most):
+- Start with the overall picture of the lesson and its clearest strengths, by name of the practice (not component codes).
+- Then the one or two areas to grow, framed as next steps.
+- End with the final scoring exactly as given above: the overall average and its level, and the domain averages. Use these numbers only; never work out your own.
+- Write to the supervisor about the teacher, in the third person ("the teacher" or their name). Warm, professional, specific. Never name or describe an individual student.
+
+Return only the paragraph inside <overall></overall>. Plain text only, no markdown.
+${input.sharedRules}`
+}
+
+export function parseOverall(text: string): string | null {
+  const t = noneToNull(extractTag(text, 'overall'))
+  return t ? t.slice(0, OBSERVATION_COMMENTS_MAX) : null
 }

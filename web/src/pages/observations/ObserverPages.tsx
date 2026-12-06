@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { ObservationReportView, observationHeading } from '../../components/ObservationReportView'
+import { CommentEditor, ObservationReportView, observationHeading } from '../../components/ObservationReportView'
 import { ObservationWalkthrough } from '../walkthroughs/WalkthroughPages'
 import { ObservationLessonReport } from '../AudioCoaching'
 import { TeacherBox, type TeacherPick } from '../../components/SchoolTeacherBox'
@@ -19,6 +19,7 @@ import {
   regenerateObservation,
   removeObservationNote,
   removeObservationPlan,
+  rewriteObservationOverall,
   saveObservationReport,
   sendObservation,
   submitObservationAnswers,
@@ -417,6 +418,53 @@ function WithLessonTabs({ sessionId, walkthrough, children }: { sessionId: strin
     )
   }
   return <ObservationLessonReport session={lesson} onUpdate={setLesson} observationContent={children} walkthroughContent={walkthrough} />
+}
+
+/// The closing paragraph on a draft: the observer edits it, or has it
+/// written again from their levels so its final scoring matches theirs.
+function OverallEditor({ observation, onChanged, onError }: { observation: Observation; onChanged: (o: Observation) => void; onError: (e: string | null) => void }) {
+  const report = observation.report!
+  const [busy, setBusy] = useState(false)
+  const rewrite = async () => {
+    setBusy(true)
+    onError(null)
+    try {
+      onChanged(await rewriteObservationOverall(observation.id))
+    } catch (e) {
+      onError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {report.overall ? (
+        <CommentEditor
+          value={report.overall}
+          label="Summary paragraph (edit as you like)"
+          onSave={(overall) => {
+            onChanged({ ...observation, report: { ...report, overall } })
+            void saveObservationReport(observation.id, { overall }).catch((e: Error) => onError(e.message))
+          }}
+        />
+      ) : (
+        <p className="text-sm text-ink-soft">No summary paragraph yet.</p>
+      )}
+      <div>
+        <button
+          type="button"
+          disabled={busy}
+          className={btnSecondary}
+          onClick={() => {
+            if (!report.overall || window.confirm('Write the summary again from your current levels and comments? Your edits to it will be replaced.')) void rewrite()
+          }}
+        >
+          {busy ? 'Writing the summary...' : report.overall ? 'Write the summary again from my levels' : 'Write the summary'}
+        </button>
+      </div>
+      <p className="text-xs text-ink-soft">Changed a level? Write the summary again so its final scoring matches yours.</p>
+    </div>
+  )
 }
 
 /// After Stop, once transcribed: which voice is the teacher's. The same
@@ -1127,6 +1175,17 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
     })
     void saveObservationReport(observation.id, { levels: { [code]: level } }).catch((e: Error) => setError(e.message))
   }
+  const setReason = (code: string, text: string) => {
+    onChanged({
+      ...observation,
+      report: {
+        ...report,
+        components: report.components.map((c) => (c.code === code ? { ...c, reason: text } : c)),
+        planning: report.planning?.map((c) => (c.code === code ? { ...c, explanation: text } : c)) ?? null,
+      },
+    })
+    void saveObservationReport(observation.id, { reasons: { [code]: text } }).catch((e: Error) => setError(e.message))
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -1151,7 +1210,14 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         </section>
       )}
 
-      <ObservationReportView observation={observation} report={report} onLevel={setLevel} showComments={false} />
+      <ObservationReportView
+        observation={observation}
+        report={report}
+        onLevel={setLevel}
+        onReason={setReason}
+        showComments={false}
+        closing={<OverallEditor observation={observation} onChanged={onChanged} onError={setError} />}
+      />
 
       <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5">
         <h2 className="font-heading text-lg font-bold text-forest">Your comments to {observation.teacherName}</h2>

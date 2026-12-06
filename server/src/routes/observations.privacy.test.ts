@@ -167,6 +167,17 @@ test('who can observe, who they can pick, and who reads what', async () => {
   const set = await call(`/api/observations/${id}/report`, supervisor, { method: 'PUT', body: JSON.stringify({ levels: { '3b': 4 }, comments: 'Strong pairs work.' }) })
   assert.equal(set.body.report.components[0].level, 4)
   assert.equal(set.body.report.components[0].suggestedLevel, 3, 'Wivoza’s suggestion is kept beside the supervisor’s level')
+  // Their own wording of a comment, and the closing paragraph; an empty comment is ignored.
+  const worded = await call(`/api/observations/${id}/report`, supervisor, {
+    method: 'PUT',
+    body: JSON.stringify({ reasons: { '3b': 'Pairs explained their thinking.', '2a': '   ' }, overall: 'A strong lesson overall.' }),
+  })
+  assert.equal(worded.body.report.components[0].reason, 'Pairs explained their thinking.')
+  assert.equal(worded.body.report.components[0].level, 4, 'the level set before is kept')
+  assert.equal(worded.body.report.overall, 'A strong lesson overall.')
+  assert.equal((await call(`/api/observations/${id}/overall`, colleague, post({}))).status, 403)
+  assert.equal((await call(`/api/observations/${id}/overall`, supervisor, post({}))).status, 502, 'no Claude here: an error, the draft unchanged')
+  assert.equal(((await call(`/api/observations/${id}`, supervisor)).body.report.overall), 'A strong lesson overall.')
 
   // Back to the notes and answers from a draft: resubmitting them sends the
   // report to be written again (its recording isn't ready here, so it waits).
@@ -185,6 +196,7 @@ test('who can observe, who they can pick, and who reads what', async () => {
   assert.equal(received.status, 200)
   assert.equal(received.body.observerName, 'Assistant Principal')
   assert.equal(received.body.report.comments, 'Strong pairs work.')
+  assert.equal(received.body.report.overall, 'A strong lesson overall.', 'the teacher reads the closing paragraph')
   assert.ok(!JSON.stringify(received.body).includes(TRANSCRIPT_MARKER))
   assert.equal((await call(`/api/observations/received/${id}`, colleague)).status, 404, 'only the teacher it was sent to')
   assert.equal(received.body.hasLesson, true)

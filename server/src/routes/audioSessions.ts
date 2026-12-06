@@ -1415,7 +1415,23 @@ audioSessionsRouter.post('/:id/content-notes', async (req, res) => {
     res.status(403).json({ error: 'This report is locked and can no longer be edited.' })
     return
   }
+  const result = await writeContentNotes(session.id, req.user!.userId)
+  if (!('session' in result)) {
+    res.status(result.status).json({ error: result.error })
+    return
+  }
+  res.json(result.session)
+})
 
+/// The Content Specialist Notes for a lesson, written and saved. Shared by
+/// the Content Specialist tab and an observation's draft, which reads them
+/// (2026-12-05). The usage is charged to `userId`.
+export async function writeContentNotes(
+  sessionId: string,
+  userId: string,
+): Promise<{ status: number; error: string } | { session: Awaited<ReturnType<typeof prisma.audioSession.update>> }> {
+  const session = await prisma.audioSession.findUnique({ where: { id: sessionId }, include: { segments: LESSON_LINES } })
+  if (!session) return { status: 404, error: 'Session not found' }
   const lessonContent = session.lessonContent as unknown as { subject: string | null; summary?: string | null } | null
   const subject = lessonContent?.subject ?? null
   const topic = lessonContent?.summary ?? null
@@ -1427,16 +1443,10 @@ audioSessionsRouter.post('/:id/content-notes', async (req, res) => {
     text: s.text,
   }))
   const exhibits = buildContentExhibits(segments)
-  if (exhibits.length < MIN_CONTENT_EXHIBITS) {
-    res.status(400).json({ error: NOT_ENOUGH_CONTENT_ERROR })
-    return
-  }
+  if (exhibits.length < MIN_CONTENT_EXHIBITS) return { status: 400, error: NOT_ENOUGH_CONTENT_ERROR }
 
-  const denied = await checkAndLogUsage(req.user!.userId, 'content_notes')
-  if (denied) {
-    res.status(429).json({ error: denied })
-    return
-  }
+  const denied = await checkAndLogUsage(userId, 'content_notes')
+  if (denied) return { status: 429, error: denied }
 
   try {
     const response = await anthropic.messages.create({
@@ -1452,10 +1462,7 @@ audioSessionsRouter.post('/:id/content-notes', async (req, res) => {
     flagIfUnsafe(text, 'audioSessions.contentNotes')
 
     const notes = parseContentNotes(text, exhibits)
-    if (notes.length === 0) {
-      res.status(502).json({ error: 'Could not generate content notes. Please try again.' })
-      return
-    }
+    if (notes.length === 0) return { status: 502, error: 'Could not generate content notes. Please try again.' }
 
     const updated = await prisma.audioSession.update({
       where: { id: session.id },
@@ -1468,13 +1475,14 @@ audioSessionsRouter.post('/:id/content-notes', async (req, res) => {
       },
       include: { segments: LESSON_LINES },
     })
-    res.json(updated)
+    return { session: updated }
   } catch (error) {
     const failure = classifyModelError(error, 'Could not generate content notes')
     logModelFailure('[audio-sessions] content notes failed:', failure, error)
-    res.status(failure.status).json({ error: failure.message })
+    return { status: failure.status, error: failure.message }
   }
-})
+}
+
 
 // Rubric Lens stays silent below this many citable moments — a lens built
 // on two quotes would read like a verdict about everything it couldn't hear.

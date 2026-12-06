@@ -4,6 +4,7 @@ import {
   buildObservationPrompt,
   componentDefs,
   observationEvidence,
+  observationScore,
   observationSegments,
   OBSERVATION_QUESTIONS,
   parseObservationReport,
@@ -117,4 +118,53 @@ test('the prompt carries the answers, notes and plan, and says when there is no 
   assert.match(prompt, /Fire drill cut the end short/)
   assert.match(prompt, /\(1\) Objective: Students will explain conductivity/)
   assert.match(prompt, /No usable recording/)
+})
+
+test('the final scoring: rated components only, by domain, halves round up', () => {
+  const c = (domain: string, level: 1 | 2 | 3 | 4 | null) => ({ domain, level }) as never
+  const score = observationScore({
+    planning: [c('Domain 1', 4), c('Domain 1', null)],
+    components: [c('Domain 2', 3), c('Domain 2', 4), c('Domain 3', 3), c('Domain 3', 2)],
+  })
+  assert.equal(score.rated, 5)
+  assert.equal(score.of, 6)
+  assert.equal(score.average, 3.2)
+  assert.equal(score.level, 3)
+  assert.deepEqual(score.domains.map((d) => [d.domain, d.average]), [['Domain 1', 4], ['Domain 2', 3.5], ['Domain 3', 2.5]])
+  assert.equal(observationScore({ planning: null, components: [c('Domain 2', 3), c('Domain 2', 4)] }).level, 4, '3.5 is 4')
+  assert.equal(observationScore({ planning: null, components: [c('Domain 2', null)] }).average, null)
+})
+
+test('Content Specialist notes are a source: cited ones count as evidence and never leak their numbers', () => {
+  const reply = componentDefs()
+    .map((d) => `<component><code>${d.code}</code><recording>none</recording><notes>none</notes><content>${d.code === '3a' ? 'C1' : 'none'}</content><level>${d.code === '3a' ? 4 : 3}</level><reason>From (C1, C2) the explanation was accurate.</reason><disagreement>none</disagreement><next_step>none</next_step></component>`)
+    .join('')
+  const report = parseObservationReport(`<about>A lesson.</about>${reply}`, {
+    items: [],
+    answers: {},
+    notes: [],
+    contentNotes: [{ label: 'Accurate', text: 'Ions explained correctly.', timestampSec: 60 }],
+    recordingMissing: true,
+    planning: null,
+  })!
+  const by = Object.fromEntries(report.components.map((x) => [x.code, x]))
+  assert.equal(by['3a'].level, 4)
+  assert.deepEqual(by['3a'].contentNotes, [{ label: 'Accurate', text: 'Ions explained correctly.' }])
+  assert.equal(by['3b'].level, null, 'no source cited: not enough evidence')
+  assert.ok(!by['3a'].reason.includes('C1'))
+  assert.equal(by['3a'].reason, 'From, the explanation was accurate.'.replace('From,', 'From'), 'no brackets or commas left behind')
+  const prompt = buildObservationPrompt({
+    evidence: { items: [], facts: [] },
+    answers: {},
+    notes: [],
+    contentNotes: [{ label: 'Accurate', text: 'Ions explained correctly.', timestampSec: 60 }],
+    closingNote: null,
+    plan: null,
+    context: { subject: null, grade: null, lessonTitle: null, durationSec: null },
+    sharedRules: '',
+  })
+  assert.match(prompt, /C1 \(1:00, Accurate\) Ions explained correctly\./)
+  assert.match(prompt, /Lean high\. 3 is the starting point/)
+  assert.match(prompt, /Never go lower because the recording heard little/)
+  assert.match(prompt, /one combined explanation/)
 })

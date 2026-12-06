@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { RUBRIC_LEVEL_NAMES, type ObservationComponent, type ObservationReport, type ObservationSummary } from '../lib/api'
 import { RubricComponentAbout, RubricLevelBadge } from './RubricLevel'
 
@@ -42,7 +43,39 @@ function LevelPicker({ value, suggested, onChange }: { value: Level; suggested: 
   )
 }
 
-function ComponentCard({ c, onLevel }: { c: ObservationComponent; onLevel?: (level: Level) => void }) {
+/// The observer's own wording of a comment: a box that looks like the text
+/// and grows with it, saved when they click away (2026-12-05).
+export function CommentEditor({ value, label, onSave }: { value: string; label: string; onSave: (text: string) => void }) {
+  const [text, setText] = useState(value)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => setText(value), [value])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight + 2}px`
+  }, [text])
+  return (
+    <div className="mt-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">{label}</p>
+      <textarea
+        ref={ref}
+        aria-label={label}
+        value={text}
+        rows={3}
+        maxLength={1500}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          if (text.trim() && text.trim() !== value.trim()) onSave(text.trim())
+          else if (!text.trim()) setText(value)
+        }}
+        className="mt-1 w-full resize-none rounded-lg border border-hairline bg-white px-3 py-2 text-sm leading-relaxed text-ink focus:border-forest focus:outline-none"
+      />
+    </div>
+  )
+}
+
+function ComponentCard({ c, onLevel, onReason }: { c: ObservationComponent; onLevel?: (level: Level) => void; onReason?: (text: string) => void }) {
   return (
     <div id={`component-${c.code}`} className="scroll-mt-6 rounded-2xl border border-hairline bg-cream-card p-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -52,7 +85,7 @@ function ComponentCard({ c, onLevel }: { c: ObservationComponent; onLevel?: (lev
       <RubricComponentAbout code={c.code} />
       {onLevel ? <LevelPicker value={c.level} suggested={c.suggestedLevel} onChange={onLevel} /> : null}
       <RubricLevelBadge level={c.level} code={c.code} />
-      <p className="mt-3 text-sm text-ink">{c.reason}</p>
+      {onReason ? <CommentEditor value={c.reason} label="Comment (edit as you like)" onSave={onReason} /> : <p className="mt-3 text-sm text-ink">{c.reason}</p>}
 
       {c.observed && (
         <div className="mt-4 rounded-xl border border-hairline bg-white p-3">
@@ -87,6 +120,19 @@ function ComponentCard({ c, onLevel }: { c: ObservationComponent; onLevel?: (lev
           ))}
         </div>
       )}
+      {c.contentNotes && c.contentNotes.length > 0 && (
+        <div className="mt-3 rounded-xl border border-hairline bg-white p-3">
+          <SourceLabel>Content Specialist</SourceLabel>
+          <ul className="mt-1 flex flex-col gap-1">
+            {c.contentNotes.map((n, i) => (
+              <li key={i} className="text-sm text-ink">
+                <span className="font-semibold">{n.label}: </span>
+                {n.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {c.disagreement && (
         <div className="mt-3 rounded-xl border border-gold/50 bg-gold-tint/40 p-3">
           <SourceLabel>Where the sources differ</SourceLabel>
@@ -118,16 +164,67 @@ export function observationHeading(o: Pick<ObservationSummary, 'teacherName' | '
     .join(' · ')
 }
 
+/// The final scoring, from the levels as set: rated components only, by
+/// domain and overall, halves rounding up. Mirrors observationScore in
+/// server/src/lib/observationReport.ts.
+export function observationScore(report: Pick<ObservationReport, 'components' | 'planning'>) {
+  const all = [...(report.planning ?? []), ...report.components].map((c) => ({ domain: c.domain, level: c.level }))
+  const round1 = (n: number) => Math.round(n * 10) / 10
+  const avg = (xs: number[]) => (xs.length ? round1(xs.reduce((a, b) => a + b, 0) / xs.length) : null)
+  const rated = all.flatMap((c) => (c.level == null ? [] : [c.level]))
+  const average = avg(rated)
+  return {
+    domains: [...new Set(all.map((c) => c.domain))]
+      .map((domain) => ({ domain, average: avg(all.filter((c) => c.domain === domain && c.level != null).map((c) => c.level!)) }))
+      .filter((d): d is { domain: string; average: number } => d.average != null),
+    average,
+    level: average == null ? null : (Math.min(4, Math.max(1, Math.floor(average + 0.5))) as 1 | 2 | 3 | 4),
+    rated: rated.length,
+    of: all.length,
+  }
+}
+
+function FinalScoring({ report }: { report: Pick<ObservationReport, 'components' | 'planning'> }) {
+  const score = observationScore(report)
+  if (score.average == null || score.level == null) return null
+  return (
+    <div className="rounded-xl border border-forest/20 bg-mint-tint/30 p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Final scoring</p>
+      <p className="mt-1 font-heading text-xl font-bold text-forest">
+        {score.average.toFixed(1)} · {RUBRIC_LEVEL_NAMES[score.level]}
+      </p>
+      <p className="text-xs text-ink-soft">
+        Average of {score.rated} rated component{score.rated === 1 ? '' : 's'}
+        {score.rated < score.of ? ` (${score.of - score.rated} without enough evidence not counted)` : ''}
+      </p>
+      <ul className="mt-2 flex flex-col gap-0.5 text-sm text-ink">
+        {score.domains.map((d) => (
+          <li key={d.domain} className="flex justify-between gap-3">
+            <span>{d.domain}</span>
+            <span className="font-semibold">{d.average.toFixed(1)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function ObservationReportView({
   observation,
   report,
   onLevel,
+  onReason,
+  closing,
   showComments = true,
 }: {
   observation: Pick<ObservationSummary, 'teacherName' | 'lessonTitle' | 'subject' | 'gradeLevel' | 'observedAt' | 'durationSec'>
   report: ObservationReport
   /** The supervisor's draft: a level picker on every component. */
   onLevel?: (code: string, level: Level) => void
+  /** The supervisor's draft: each component's comment can be reworded. */
+  onReason?: (code: string, text: string) => void
+  /** The supervisor's draft: their editor for the closing paragraph. */
+  closing?: ReactNode
   showComments?: boolean
 }) {
   const domains = [...new Set(report.components.map((c) => c.domain))]
@@ -199,7 +296,11 @@ export function ObservationReportView({
                   ))}
                 </div>
               )}
-              {c.explanation && <p className="mt-3 text-sm text-ink">{c.explanation}</p>}
+              {onReason ? (
+                <CommentEditor value={c.explanation} label="Comment (edit as you like)" onSave={(text) => onReason(c.code, text)} />
+              ) : (
+                c.explanation && <p className="mt-3 text-sm text-ink">{c.explanation}</p>
+              )}
             </div>
           ))}
         </section>
@@ -211,10 +312,18 @@ export function ObservationReportView({
           {report.components
             .filter((c) => c.domain === domain)
             .map((c) => (
-              <ComponentCard key={c.code} c={c} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} />
+              <ComponentCard key={c.code} c={c} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} onReason={onReason ? (t) => onReason(c.code, t) : undefined} />
             ))}
         </section>
       ))}
+
+      {(closing || report.overall || observationScore(report).average != null) && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5">
+          <h2 className="font-heading text-lg font-bold text-forest">Summary of the evaluation</h2>
+          {closing ?? (report.overall && <p className="whitespace-pre-line text-sm leading-relaxed text-ink">{report.overall}</p>)}
+          <FinalScoring report={report} />
+        </section>
+      )}
     </div>
   )
 }

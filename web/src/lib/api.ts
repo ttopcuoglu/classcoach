@@ -3241,6 +3241,8 @@ export type ObservationComponent = {
   recording: ObservationEvidenceMoment[]
   disagreement: string | null
   nextStep: string | null
+  /** The Content Specialist notes the comment draws on. */
+  contentNotes?: { label: string; text: string }[]
 }
 export type ObservationReport = {
   version: 1
@@ -3251,6 +3253,8 @@ export type ObservationReport = {
   planning: PlanningComponent[] | null
   components: ObservationComponent[]
   comments: string | null
+  /** The closing paragraph: the whole evaluation and its final scoring. */
+  overall?: string | null
   recordingMissing: boolean
 }
 export type ObservationSummary = {
@@ -3344,8 +3348,15 @@ export function removeObservationNote(id: string, noteId: string): Promise<{ not
 export function regenerateObservation(id: string): Promise<Observation> {
   return request(`/api/observations/${id}/generate`, { method: 'POST' })
 }
-export function saveObservationReport(id: string, data: { levels?: Record<string, 1 | 2 | 3 | 4 | null>; comments?: string }): Promise<Observation> {
+export function saveObservationReport(
+  id: string,
+  data: { levels?: Record<string, 1 | 2 | 3 | 4 | null>; reasons?: Record<string, string>; comments?: string; overall?: string },
+): Promise<Observation> {
   return request(`/api/observations/${id}/report`, { method: 'PUT', body: JSON.stringify(data) })
+}
+/** The closing paragraph written again from the draft's current levels and comments. */
+export function rewriteObservationOverall(id: string): Promise<Observation> {
+  return request(`/api/observations/${id}/overall`, { method: 'POST' })
 }
 export function sendObservation(id: string): Promise<Observation> {
   return request(`/api/observations/${id}/send`, { method: 'POST' })

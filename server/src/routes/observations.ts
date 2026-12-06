@@ -18,6 +18,9 @@ import { sendExtractionError } from '../lib/extractHttp.ts'
 import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
 import {
   buildObservationPrompt,
+  buildOverallPrompt,
+  parseOverall,
+  type ObservationContentNote,
   observationEvidence,
   OBSERVATION_CLOSING_MAX,
   OBSERVATION_COMMENTS_MAX,
@@ -38,6 +41,7 @@ import { buildSoundTimeline } from '../lib/soundTimeline.ts'
 import { buildPlanningPrompt, parsePlanning, planSections, PLAN_TEXT_MAX, type PlanSection } from '../lib/selfEvalReport.ts'
 import { maskStudentNames } from '../lib/studentNames.ts'
 import { checkAndLogUsage } from '../lib/usageLimit.ts'
+import { writeContentNotes } from './audioSessions.ts'
 
 export const observationsRouter = Router()
 
@@ -579,13 +583,62 @@ observationsRouter.put('/:id/report', async (req, res) => {
   }
   const levels = (req.body?.levels ?? {}) as Record<string, unknown>
   const levelOf = (v: unknown) => (v === null ? null : typeof v === 'number' && [1, 2, 3, 4].includes(v) ? (v as 1 | 2 | 3 | 4) : undefined)
+  // The observer's own wording of a component's comment (2026-12-05). An
+  // empty one is ignored: every rated component keeps an explanation.
+  const reasons = (req.body?.reasons ?? {}) as Record<string, unknown>
+  const reasonOf = (code: string) => {
+    const v = reasons[code]
+    return typeof v === 'string' && v.trim() ? maskStudentNames([v.trim().slice(0, REASON_MAX)]).texts[0] : undefined
+  }
   const next: ObservationReport = {
     ...report,
-    components: report.components.map((c) => (levelOf(levels[c.code]) === undefined ? c : { ...c, level: levelOf(levels[c.code])! })),
-    planning: report.planning?.map((c) => (levelOf(levels[c.code]) === undefined ? c : { ...c, level: levelOf(levels[c.code])! })) ?? null,
+    components: report.components.map((c) => {
+      const level = levelOf(levels[c.code])
+      const reason = reasonOf(c.code)
+      return { ...c, ...(level === undefined ? {} : { level }), ...(reason === undefined ? {} : { reason }) }
+    }),
+    planning:
+      report.planning?.map((c) => {
+        const level = levelOf(levels[c.code])
+        const explanation = reasonOf(c.code)
+        return { ...c, ...(level === undefined ? {} : { level }), ...(explanation === undefined ? {} : { explanation }) }
+      }) ?? null,
     comments: 'comments' in (req.body ?? {}) ? text(req.body.comments, OBSERVATION_COMMENTS_MAX) : report.comments,
+    overall: 'overall' in (req.body ?? {}) ? text(req.body.overall, OBSERVATION_COMMENTS_MAX) : (report.overall ?? null),
   }
   await prisma.observation.update({ where: { id: o.id }, data: { report: next } })
+  res.json(forObserver((await mine(o.id, me.id))!))
+})
+
+// The closing paragraph written again from the draft as it is now: after
+// the observer changed levels or comments, so the final scoring it ends on
+// matches theirs.
+observationsRouter.post('/:id/overall', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const o = await mine(String(req.params.id), me.id)
+  const report = o?.report as ObservationReport | null
+  if (!o || !report || o.status !== 'draft') {
+    res.status(o ? 400 : 404).json({ error: o ? 'Only a draft can be changed.' : 'Observation not found.' })
+    return
+  }
+  const denied = await checkAndLogUsage(me.id, 'observation_report')
+  if (denied) {
+    res.status(429).json({ error: denied })
+    return
+  }
+  const overall = await writeOverall(report, o)
+  if (!overall) {
+    res.status(502).json({ error: 'Could not write the summary. Your draft is unchanged; please try again.' })
+    return
+  }
+  // Only the paragraph: levels or comments saved meanwhile are kept.
+  const now = (await prisma.observation.findUnique({ where: { id: o.id }, select: { report: true, status: true } }))
+  if (now?.status !== 'draft' || !now.report) {
+    res.status(400).json({ error: 'Only a draft can be changed.' })
+    return
+  }
+  await prisma.observation.update({ where: { id: o.id }, data: { report: { ...(now.report as ObservationReport), overall } } })
   res.json(forObserver((await mine(o.id, me.id))!))
 })
 
@@ -699,6 +752,22 @@ export async function generateWhenReady(id: string): Promise<void> {
       }
     }
 
+    // The Content Specialist notes on the recording, written now if the
+    // lesson page hasn't asked for them yet. Best effort: the draft is
+    // written without them when the lesson has too little content to read.
+    let contentNotes: ObservationContentNote[] = []
+    if (lesson) {
+      let raw = lesson.contentNotes as { notes?: { label?: string; text?: string; timestampSec?: number }[] } | null
+      if (raw == null) {
+        const written = await writeContentNotes(lesson.id, o.observerId).catch(() => null)
+        if (written && 'session' in written) raw = written.session.contentNotes as typeof raw
+      }
+      contentNotes = (raw?.notes ?? [])
+        .filter((n) => typeof n.text === 'string' && n.text.trim())
+        .slice(0, 12)
+        .map((n) => ({ label: String(n.label ?? 'Note'), text: n.text!.trim(), timestampSec: Number(n.timestampSec) || 0 }))
+    }
+
     const answers = readAnswers(o.answers)
     const notes = readNotes(o.notes)
     const response = await anthropic.messages.create({
@@ -708,6 +777,7 @@ export async function generateWhenReady(id: string): Promise<void> {
         evidence,
         answers,
         notes,
+        contentNotes,
         closingNote: o.closingNote,
         plan,
         context: { subject: o.subject, grade: o.gradeLevel, lessonTitle: o.lessonTitle, durationSec: o.durationSec },
@@ -719,6 +789,7 @@ export async function generateWhenReady(id: string): Promise<void> {
       items: evidence.items,
       answers,
       notes,
+      contentNotes,
       recordingMissing: evidence.items.length === 0,
       planning,
     })
@@ -726,10 +797,34 @@ export async function generateWhenReady(id: string): Promise<void> {
       await fail('Could not write the draft. Please try again.')
       return
     }
+    report.overall = await writeOverall(report, o)
     await prisma.observation.update({ where: { id }, data: { status: 'draft', report } })
   } catch (error) {
     const failure = classifyModelError(error, 'Could not write the draft')
     logModelFailure('[observations] report failed:', failure, error)
     await fail(failure.message)
+  }
+}
+
+const REASON_MAX = 1500
+
+/// The closing paragraph, from the report as it stands. Null when it
+/// couldn't be written: the draft is still usable without it.
+async function writeOverall(
+  report: ObservationReport,
+  o: { teacherName: string; lessonTitle: string | null; subject: string | null; gradeLevel: string | null },
+): Promise<string | null> {
+  try {
+    const lesson = [o.gradeLevel ? `grade ${o.gradeLevel}` : null, o.subject, o.lessonTitle ? `"${o.lessonTitle}"` : null].filter(Boolean).join(' ') || null
+    const response = await anthropic.messages.create({
+      model: CLAUDE_MODEL,
+      max_tokens: 1200,
+      system: buildOverallPrompt({ report, teacherName: o.teacherName, lesson, sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}` }),
+      messages: [{ role: 'user', content: 'Write the closing paragraph now.' }],
+    })
+    return parseOverall(response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'))
+  } catch (error) {
+    console.error('[observations] closing paragraph failed:', error)
+    return null
   }
 }
