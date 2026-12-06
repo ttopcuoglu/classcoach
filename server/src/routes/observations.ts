@@ -25,6 +25,7 @@ import {
   OBSERVATION_CLOSING_MAX,
   OBSERVATION_COMMENTS_MAX,
   parseObservationReport,
+  professionalDefaults,
   readAnswers,
   newNoteId,
   NOTE_CODES,
@@ -605,6 +606,14 @@ observationsRouter.put('/:id/report', async (req, res) => {
       }) ?? null,
     comments: 'comments' in (req.body ?? {}) ? text(req.body.comments, OBSERVATION_COMMENTS_MAX) : report.comments,
     overall: 'overall' in (req.body ?? {}) ? text(req.body.overall, OBSERVATION_COMMENTS_MAX) : (report.overall ?? null),
+    // Domain 4 is the supervisor's alone: it starts empty, and a note can be
+    // cleared.
+    professional: (report.professional ?? professionalDefaults()).map((c) => {
+      const level = levelOf(levels[c.code])
+      const v = reasons[c.code]
+      const reason = typeof v === 'string' ? (v.trim() ? maskStudentNames([v.trim().slice(0, REASON_MAX)]).texts[0] : '') : undefined
+      return { ...c, ...(level === undefined ? {} : { level }), ...(reason === undefined ? {} : { reason }) }
+    }),
   }
   await prisma.observation.update({ where: { id: o.id }, data: { report: next } })
   res.json(forObserver((await mine(o.id, me.id))!))

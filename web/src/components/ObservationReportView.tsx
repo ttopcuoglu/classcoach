@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { RUBRIC_LEVEL_NAMES, type ObservationComponent, type ObservationReport, type ObservationSummary } from '../lib/api'
+import { professionalDefaults, PROFESSIONAL_DOMAIN, RUBRIC_LEVEL_NAMES, type ObservationComponent, type ObservationProfessional, type ObservationReport, type ObservationSummary } from '../lib/api'
 import { RubricComponentAbout, RubricLevelBadge } from './RubricLevel'
 
 // A classroom observation as the teacher receives it, and as the supervisor
@@ -45,7 +45,20 @@ function LevelPicker({ value, suggested, onChange }: { value: Level; suggested: 
 
 /// The observer's own wording of a comment: a box that looks like the text
 /// and grows with it, saved when they click away (2026-12-05).
-export function CommentEditor({ value, label, onSave }: { value: string; label: string; onSave: (text: string) => void }) {
+export function CommentEditor({
+  value,
+  label,
+  onSave,
+  allowEmpty = false,
+  placeholder,
+}: {
+  value: string
+  label: string
+  onSave: (text: string) => void
+  /** Domain 4 notes start empty and can be cleared again. */
+  allowEmpty?: boolean
+  placeholder?: string
+}) {
   const [text, setText] = useState(value)
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => setText(value), [value])
@@ -64,9 +77,10 @@ export function CommentEditor({ value, label, onSave }: { value: string; label: 
         value={text}
         rows={3}
         maxLength={1500}
+        placeholder={placeholder}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {
-          if (text.trim() && text.trim() !== value.trim()) onSave(text.trim())
+          if ((text.trim() || allowEmpty) && text.trim() !== value.trim()) onSave(text.trim())
           else if (!text.trim()) setText(value)
         }}
         className="mt-1 w-full resize-none rounded-lg border border-hairline bg-white px-3 py-2 text-sm leading-relaxed text-ink focus:border-forest focus:outline-none"
@@ -202,8 +216,12 @@ export function observationHeading(o: Pick<ObservationSummary, 'teacherName' | '
 /// The final scoring, from the levels as set: rated components only, by
 /// domain and overall, halves rounding up. Mirrors observationScore in
 /// server/src/lib/observationReport.ts.
-export function observationScore(report: Pick<ObservationReport, 'components' | 'planning'>) {
-  const all = [...(report.planning ?? []), ...report.components].map((c) => ({ domain: c.domain, level: c.level }))
+export function observationScore(report: Pick<ObservationReport, 'components' | 'planning' | 'professional'>) {
+  // Domain 4 counts only where the supervisor rated it.
+  const all = [...(report.planning ?? []), ...report.components, ...(report.professional ?? []).filter((c) => c.level != null)].map((c) => ({
+    domain: c.domain,
+    level: c.level,
+  }))
   const round1 = (n: number) => Math.round(n * 10) / 10
   const avg = (xs: number[]) => (xs.length ? round1(xs.reduce((a, b) => a + b, 0) / xs.length) : null)
   const rated = all.flatMap((c) => (c.level == null ? [] : [c.level]))
@@ -219,7 +237,7 @@ export function observationScore(report: Pick<ObservationReport, 'components' | 
   }
 }
 
-function FinalScoring({ report }: { report: Pick<ObservationReport, 'components' | 'planning'> }) {
+function FinalScoring({ report }: { report: Pick<ObservationReport, 'components' | 'planning' | 'professional'> }) {
   const score = observationScore(report)
   if (score.average == null || score.level == null) return null
   return (
@@ -355,6 +373,8 @@ export function ObservationReportView({
         </section>
       ))}
 
+      <ProfessionalSection items={report.professional} draft={!!onLevel} onLevel={onLevel} onReason={onReason} />
+
       {(closing || report.overall || observationScore(report).average != null) && (
         <section className="flex break-inside-avoid flex-col gap-3 rounded-2xl border border-hairline bg-white p-5 print:border-0 print:p-0">
           <h2 className="font-heading text-lg font-bold text-forest">Summary of the evaluation</h2>
@@ -366,6 +386,81 @@ export function ObservationReportView({
 
       {printButton && <PrintButton />}
     </div>
+  )
+}
+
+/// Domain 4 (2026-12-06): the supervisor's own judgement of the teacher's
+/// work outside the lesson. Wivoza never fills it in. On the draft all six
+/// are there to fill; whatever is left blank stays out of the printout, the
+/// sent report and the scoring.
+function ProfessionalSection({
+  items,
+  draft,
+  onLevel,
+  onReason,
+}: {
+  items: ObservationProfessional[] | undefined
+  draft: boolean
+  onLevel?: (code: string, level: Level) => void
+  onReason?: (code: string, text: string) => void
+}) {
+  const all = items ?? (draft ? professionalDefaults() : [])
+  const filled = (c: ObservationProfessional) => c.level != null || c.reason.trim() !== ''
+  const shown = draft ? all : all.filter(filled)
+  if (shown.length === 0) return null
+  return (
+    <section className={`flex flex-col gap-3 ${all.some(filled) ? '' : 'print:hidden'}`}>
+      <div>
+        <h2 className="font-heading text-lg font-bold text-forest">{PROFESSIONAL_DOMAIN}</h2>
+        <p className="text-xs text-ink-soft">
+          {draft
+            ? 'Yours to fill in from what you know of their work beyond this lesson. Wivoza doesn’t rate these; any you leave blank stay out of the report and the final scoring.'
+            : 'From the observer’s own knowledge of your work beyond this lesson.'}
+        </p>
+      </div>
+      {shown.map((c) => (
+        <div key={c.code} id={`component-${c.code}`} className={`scroll-mt-6 rounded-2xl border border-hairline bg-cream-card p-5 ${filled(c) ? '' : 'print:hidden'}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md bg-gold px-2 py-0.5 text-xs font-bold text-forest">{c.code}</span>
+            <p className="font-heading text-base font-bold text-forest">{c.name}</p>
+          </div>
+          {onLevel && (
+            <div className="mt-3 print:hidden">
+              <label className="flex items-center gap-2 text-sm font-semibold text-forest">
+                <span className="whitespace-nowrap">Your level</span>
+                <select
+                  value={c.level == null ? '' : String(c.level)}
+                  onChange={(e) => onLevel(c.code, e.target.value ? (Number(e.target.value) as Level) : null)}
+                  className="rounded-lg border border-hairline bg-white px-3 py-1.5 text-sm font-medium text-ink focus:border-forest focus:outline-none"
+                >
+                  <option value="">Not rated</option>
+                  {([4, 3, 2, 1] as const).map((l) => (
+                    <option key={l} value={l}>
+                      Level {l} · {RUBRIC_LEVEL_NAMES[l]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+          {c.level != null && (
+            <div className={onLevel ? 'hidden print:block' : ''}>
+              <RubricLevelBadge level={c.level} />
+            </div>
+          )}
+          {onReason ? (
+            <>
+              <div className="print:hidden">
+                <CommentEditor value={c.reason} label="Your note" allowEmpty placeholder="Optional. Write what you have seen of this." onSave={(text) => onReason(c.code, text)} />
+              </div>
+              {c.reason && <p className="mt-3 hidden text-sm text-ink print:block">{c.reason}</p>}
+            </>
+          ) : (
+            c.reason && <p className="mt-3 text-sm text-ink">{c.reason}</p>
+          )}
+        </div>
+      ))}
+    </section>
   )
 }
 

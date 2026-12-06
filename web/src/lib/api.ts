@@ -3257,7 +3257,22 @@ export type ObservationReport = {
   overall?: string | null
   /** One combined note per component (its reason), written to the teacher. */
   combined?: boolean
+  /** Domain 4, filled in by the supervisor only; missing on older drafts. */
+  professional?: ObservationProfessional[]
   recordingMissing: boolean
+}
+export type ObservationProfessional = { code: string; name: string; domain: string; level: 1 | 2 | 3 | 4 | null; reason: string }
+/** Domain 4 as a draft starts it: Wivoza never rates or writes these. */
+export const PROFESSIONAL_DOMAIN = 'Domain 4: Principled Teaching'
+export function professionalDefaults(): ObservationProfessional[] {
+  return [
+    ['4a', 'Engaging in Reflective Practice'],
+    ['4b', 'Documenting Student Progress'],
+    ['4c', 'Engaging Families and Communities'],
+    ['4d', 'Contributing to School Community and Culture'],
+    ['4e', 'Growing and Developing Professionally'],
+    ['4f', 'Acting in Service of Students'],
+  ].map(([code, name]) => ({ code, name, domain: PROFESSIONAL_DOMAIN, level: null, reason: '' }))
 }
 export type ObservationSummary = {
   id: string

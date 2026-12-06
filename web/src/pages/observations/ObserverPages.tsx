@@ -21,6 +21,7 @@ import {
   removeObservationPlan,
   rewriteObservationOverall,
   saveObservationReport,
+  professionalDefaults,
   sendObservation,
   submitObservationAnswers,
   updateObservation,
@@ -1171,6 +1172,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         ...report,
         components: report.components.map((c) => (c.code === code ? { ...c, level } : c)),
         planning: report.planning?.map((c) => (c.code === code ? { ...c, level } : c)) ?? null,
+        professional: (report.professional ?? professionalDefaults()).map((c) => (c.code === code ? { ...c, level } : c)),
       },
     })
     void saveObservationReport(observation.id, { levels: { [code]: level } }).catch((e: Error) => setError(e.message))
@@ -1182,6 +1184,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         ...report,
         components: report.components.map((c) => (c.code === code ? { ...c, reason: text } : c)),
         planning: report.planning?.map((c) => (c.code === code ? { ...c, explanation: text } : c)) ?? null,
+        professional: (report.professional ?? professionalDefaults()).map((c) => (c.code === code ? { ...c, reason: text } : c)),
       },
     })
     void saveObservationReport(observation.id, { reasons: { [code]: text } }).catch((e: Error) => setError(e.message))

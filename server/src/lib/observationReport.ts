@@ -171,6 +171,32 @@ export type ObservationComponent = {
   contentNotes?: { label: string; text: string }[]
 }
 
+/// Domain 4 (2026-12-06): the supervisor's own judgement of the teacher's
+/// professional work outside the lesson. Wivoza never writes or rates these;
+/// they start empty and only the supervisor fills them in.
+export type ProfessionalComponent = {
+  code: string
+  name: string
+  domain: string
+  level: RubricLevel | null
+  reason: string
+}
+
+export const PROFESSIONAL_DOMAIN = 'Domain 4: Principled Teaching'
+
+const PROFESSIONAL_DEFS: [string, string][] = [
+  ['4a', 'Engaging in Reflective Practice'],
+  ['4b', 'Documenting Student Progress'],
+  ['4c', 'Engaging Families and Communities'],
+  ['4d', 'Contributing to School Community and Culture'],
+  ['4e', 'Growing and Developing Professionally'],
+  ['4f', 'Acting in Service of Students'],
+]
+
+export function professionalDefaults(): ProfessionalComponent[] {
+  return PROFESSIONAL_DEFS.map(([code, name]) => ({ code, name, domain: PROFESSIONAL_DOMAIN, level: null, reason: '' }))
+}
+
 export type ObservationReport = {
   version: 1
   generatedAt: string
@@ -188,6 +214,9 @@ export type ObservationReport = {
   /// Each component carries one combined note (its reason) written as the
   /// supervisor to the teacher; its sources are kept for the observer only.
   combined?: boolean
+  /// Domain 4, filled in by the supervisor only. Missing on drafts written
+  /// before 2026-12-06: treat as professionalDefaults().
+  professional?: ProfessionalComponent[]
   /// No usable recording: the report rests on what was seen and the plan.
   recordingMissing: boolean
 }
@@ -392,6 +421,7 @@ export function parseObservationReport(
     overall: null,
     recordingMissing: input.recordingMissing,
     combined: true,
+    professional: professionalDefaults(),
   }
 }
 
@@ -412,10 +442,12 @@ const round1 = (n: number) => Math.round(n * 10) / 10
 /// The final scoring, from the levels as the observer set them. Components
 /// left at "not enough evidence" don't count either way. Mirrored in
 /// web/src/components/ObservationReportView.tsx.
-export function observationScore(report: Pick<ObservationReport, 'components' | 'planning'>): ObservationScore {
+export function observationScore(report: Pick<ObservationReport, 'components' | 'planning' | 'professional'>): ObservationScore {
   const all = [
     ...(report.planning ?? []).map((c) => ({ domain: c.domain, level: c.level })),
     ...report.components.map((c) => ({ domain: c.domain, level: c.level })),
+    // Domain 4 counts only where the supervisor rated it.
+    ...(report.professional ?? []).filter((c) => c.level != null).map((c) => ({ domain: c.domain, level: c.level })),
   ]
   const domains = [...new Set(all.map((c) => c.domain))].map((domain) => {
     const levels = all.filter((c) => c.domain === domain)
@@ -446,6 +478,9 @@ export function buildOverallPrompt(input: {
   const lines = [
     ...(input.report.planning ?? []).map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.explanation ?? ''}`),
     ...input.report.components.map((c) => `${c.code} ${c.name}: ${c.level == null ? 'not enough evidence' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.reason}${c.nextStep ? ` Next step: ${c.nextStep}` : ''}`),
+    ...(input.report.professional ?? [])
+      .filter((c) => c.level != null || c.reason.trim())
+      .map((c) => `${c.code} ${c.name} (the supervisor's own judgement, outside the lesson): ${c.level == null ? 'not rated' : `${c.level} (${RUBRIC_LEVEL_NAMES[c.level]})`}. ${c.reason}`),
   ]
   const scoring = score.average == null
     ? 'No component was rated.'

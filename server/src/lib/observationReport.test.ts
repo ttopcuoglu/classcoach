@@ -5,6 +5,8 @@ import {
   componentDefs,
   observationEvidence,
   observationScore,
+  professionalDefaults,
+  PROFESSIONAL_DOMAIN,
   observationSegments,
   OBSERVATION_QUESTIONS,
   parseObservationReport,
@@ -133,6 +135,18 @@ test('the final scoring: rated components only, by domain, halves round up', () 
   assert.deepEqual(score.domains.map((d) => [d.domain, d.average]), [['Domain 1', 4], ['Domain 2', 3.5], ['Domain 3', 2.5]])
   assert.equal(observationScore({ planning: null, components: [c('Domain 2', 3), c('Domain 2', 4)] }).level, 4, '3.5 is 4')
   assert.equal(observationScore({ planning: null, components: [c('Domain 2', null)] }).average, null)
+})
+
+test('Domain 4 is the supervisor’s alone: it starts empty and counts only where rated', () => {
+  const blank = professionalDefaults()
+  assert.deepEqual(blank.map((c) => c.code), ['4a', '4b', '4c', '4d', '4e', '4f'])
+  assert.ok(blank.every((c) => c.level == null && c.reason === ''))
+  const c = (domain: string, level: 1 | 2 | 3 | 4 | null) => ({ domain, level }) as never
+  const unrated = observationScore({ planning: null, components: [c('Domain 2', 3)], professional: blank })
+  assert.equal(unrated.of, 1, 'an untouched Domain 4 is left out, not counted as "not enough evidence"')
+  const rated = observationScore({ planning: null, components: [c('Domain 2', 3)], professional: [{ ...blank[0], level: 4 }, ...blank.slice(1)] })
+  assert.equal(rated.average, 3.5)
+  assert.equal(rated.domains.at(-1)!.domain, PROFESSIONAL_DOMAIN)
 })
 
 test('Content Specialist notes are a source: cited ones count as evidence and never leak their numbers', () => {
