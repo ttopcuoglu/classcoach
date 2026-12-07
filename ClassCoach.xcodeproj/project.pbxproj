@@ -21,6 +21,8 @@
 		DA0A82BD3B704AAF7172F2CE /* PlanReviewService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D38F440EE42A15FC666CDE6 /* PlanReviewService.swift */; };
 		76EF39523C23914209701F49 /* PlanReviewViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 663737825C483220C6DECDE9 /* PlanReviewViews.swift */; };
 		8C20F5732370148A79B670ED /* ReceivedPlanReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0657BC523BD4A2DC7A756D31 /* ReceivedPlanReviewView.swift */; };
+		D869F41F8C660A67D11B82C0 /* WalkthroughViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC113F5C91A1F4AFE01884A3 /* WalkthroughViews.swift */; };
+		C3A6270CD9D6F03655ACECFB /* WalkthroughModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F48B0E7493ECEBFED259EC7 /* WalkthroughModels.swift */; };
 		41BF02D8AE40C97E9FCD247C /* SharedSelfEvalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB492BB34559F93469D07542 /* SharedSelfEvalsView.swift */; };
 		6E0865BF41564343B1AC4891 /* ClassCoachApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90D5F200EF44D25A77A1BD9 /* ClassCoachApp.swift */; };
 		28F6A3F89BF8493590BFD41B /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A759680D3EB3426185FB0FC3 /* RootTabView.swift */; };
@@ -132,6 +134,8 @@
 		2D38F440EE42A15FC666CDE6 /* PlanReviewService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanReviewService.swift; sourceTree = "<group>"; };
 		663737825C483220C6DECDE9 /* PlanReviewViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanReviewViews.swift; sourceTree = "<group>"; };
 		0657BC523BD4A2DC7A756D31 /* ReceivedPlanReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceivedPlanReviewView.swift; sourceTree = "<group>"; };
+		CC113F5C91A1F4AFE01884A3 /* WalkthroughViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughViews.swift; sourceTree = "<group>"; };
+		0F48B0E7493ECEBFED259EC7 /* WalkthroughModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughModels.swift; sourceTree = "<group>"; };
 		BB492BB34559F93469D07542 /* SharedSelfEvalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSelfEvalsView.swift; sourceTree = "<group>"; };
 		E90D5F200EF44D25A77A1BD9 /* ClassCoachApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassCoachApp.swift; sourceTree = "<group>"; };
 		A759680D3EB3426185FB0FC3 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
@@ -357,6 +361,8 @@
 				2D38F440EE42A15FC666CDE6 /* PlanReviewService.swift */,
 				663737825C483220C6DECDE9 /* PlanReviewViews.swift */,
 				0657BC523BD4A2DC7A756D31 /* ReceivedPlanReviewView.swift */,
+				CC113F5C91A1F4AFE01884A3 /* WalkthroughViews.swift */,
+				0F48B0E7493ECEBFED259EC7 /* WalkthroughModels.swift */,
 				BB492BB34559F93469D07542 /* SharedSelfEvalsView.swift */,
 			);
 			path = Supervision;
@@ -707,6 +713,8 @@
 				DA0A82BD3B704AAF7172F2CE /* PlanReviewService.swift in Sources */,
 				76EF39523C23914209701F49 /* PlanReviewViews.swift in Sources */,
 				8C20F5732370148A79B670ED /* ReceivedPlanReviewView.swift in Sources */,
+				D869F41F8C660A67D11B82C0 /* WalkthroughViews.swift in Sources */,
+				C3A6270CD9D6F03655ACECFB /* WalkthroughModels.swift in Sources */,
 				41BF02D8AE40C97E9FCD247C /* SharedSelfEvalsView.swift in Sources */,
 				23293F6CA5FCD6B6BDB98E61 /* WatchRecordingTransfer.swift in Sources */,
 				693ED75CFF6DF1FE3CD6FC2D /* WatchRecordingReceiver.swift in Sources */,
@@ -933,7 +941,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ClassCoach/ClassCoach.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 191;
+				CURRENT_PROJECT_VERSION = 192;
 				DEVELOPMENT_TEAM = 22PX9634Q5;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
@@ -968,7 +976,7 @@
 				CODE_SIGN_STYLE = Manual;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				PROVISIONING_PROFILE_SPECIFIER = "Wivoza App Store";
-				CURRENT_PROJECT_VERSION = 191;
+				CURRENT_PROJECT_VERSION = 192;
 				DEVELOPMENT_TEAM = 22PX9634Q5;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
@@ -999,7 +1007,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 191;
+				CURRENT_PROJECT_VERSION = 192;
 				DEVELOPMENT_TEAM = 22PX9634Q5;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1029,7 +1037,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 191;
+				CURRENT_PROJECT_VERSION = 192;
 				DEVELOPMENT_TEAM = 22PX9634Q5;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;

@@ -14,6 +14,9 @@ struct SupervisorTabsView: View {
             NavigationStack { ObservationsListView() }
                 .tabItem { Label("Observe", systemImage: "eye.fill") }
 
+            NavigationStack { WalkthroughsListView() }
+                .tabItem { Label("Walkthroughs", systemImage: "envelope.fill") }
+
             NavigationStack { PlanReviewsListView() }
                 .tabItem { Label("Plan Eval", systemImage: "doc.text.magnifyingglass") }
 
@@ -35,7 +38,7 @@ struct SupervisorHubView: View {
                 PanelHeader(
                     eyebrow: "Wivoza · School Workspace",
                     title: "Supervision",
-                    subtitle: "Observe a lesson, evaluate a lesson plan, or review the Self Evaluations your teachers shared."
+                    subtitle: "Observe a lesson, send a walkthrough note, evaluate a lesson plan, or review the Self Evaluations your teachers shared."
                 ) { EmptyView() }
                 .padding(.bottom, 4)
 
@@ -44,13 +47,18 @@ struct SupervisorHubView: View {
                 }
                 .buttonStyle(.plain)
 
+                NavigationLink { WalkthroughsListView() } label: {
+                    HubRow(index: 1, label: "Walkthrough Notes", subtitle: "a short note to the teacher after a visit", systemImage: "envelope.fill")
+                }
+                .buttonStyle(.plain)
+
                 NavigationLink { PlanReviewsListView() } label: {
-                    HubRow(index: 1, label: "Lesson Plan Eval", subtitle: "Domain 1 feedback on a plan", systemImage: "doc.text.magnifyingglass")
+                    HubRow(index: 2, label: "Lesson Plan Eval", subtitle: "Domain 1 feedback on a plan", systemImage: "doc.text.magnifyingglass")
                 }
                 .buttonStyle(.plain)
 
                 NavigationLink { SharedSelfEvalsView() } label: {
-                    HubRow(index: 2, label: "Self Evaluations", subtitle: "shared by your teachers", systemImage: "checklist")
+                    HubRow(index: 3, label: "Self Evaluations", subtitle: "shared by your teachers", systemImage: "checklist")
                 }
                 .buttonStyle(.plain)
             }

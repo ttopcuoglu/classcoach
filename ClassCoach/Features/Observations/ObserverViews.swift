@@ -17,7 +17,7 @@ struct ObservationConfirm: Identifiable {
     let action: () -> Void
 }
 
-private extension View {
+extension View {
     func observationConfirm(_ item: Binding<ObservationConfirm?>) -> some View {
         alert(
             item.wrappedValue?.message ?? "",
@@ -337,7 +337,7 @@ struct ObservationFlowView: View {
                 .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(AppTheme.terracotta.opacity(0.3)))
             } else if o.status == "draft", o.report != nil {
-                ObservationWithLessonTabs(lessonKey: analyzedLesson(o)) {
+                ObservationWithLessonTabs(lessonKey: analyzedLesson(o), walkthrough: walkthroughTab(o)) {
                     ObservationDraftEditor(
                         observation: o,
                         onChanged: { self.o = $0 },
@@ -346,7 +346,7 @@ struct ObservationFlowView: View {
                     )
                 } load: { try await AudioCoachingService.getSession(id: $0) }
             } else {
-                ObservationWithLessonTabs(lessonKey: analyzedLesson(o)) {
+                ObservationWithLessonTabs(lessonKey: analyzedLesson(o), walkthrough: walkthroughTab(o)) {
                     if let sentAt = o.sentAt {
                         Text("Sent to \(o.teacherName) on \(ObservationFormat.longDate(ObservationFormat.date(sentAt)) ?? "").")
                             .font(.subheadline).foregroundStyle(AppTheme.forest)
@@ -370,6 +370,11 @@ struct ObservationFlowView: View {
         o.sessionStatus == "analyzed" ? o.sessionId : nil
     }
 
+    /// The observation written up as a Walkthrough Note (web ObservationWalkthrough).
+    private func walkthroughTab(_ o: Observation) -> AnyView {
+        AnyView(ObservationWalkthroughTab(observationId: o.id, canWrite: o.report != nil && ["draft", "sent"].contains(o.status)))
+    }
+
     private func preparingLine(_ o: Observation) -> String {
         switch o.sessionStatus {
         case "transcribing": return "Wivoza is still transcribing the recording. The report starts as soon as it is done."
@@ -391,10 +396,13 @@ struct ObservationWithLessonTabs<Content: View>: View {
     /// What to load: a session id (supervisor) or the observation id
     /// (teacher); nil when there is no lesson to show.
     let lessonKey: String?
+    /// The supervisor's Walkthrough Note tab; nil on the teacher's side.
+    var walkthrough: AnyView? = nil
     @ViewBuilder let content: () -> Content
     let load: (String) async throws -> AudioSessionWithSegments
 
     @State private var lesson: AudioSessionWithSegments?
+    @State private var showWalkthrough = false
 
     var body: some View {
         Group {
@@ -403,8 +411,26 @@ struct ObservationWithLessonTabs<Content: View>: View {
                     session: lesson,
                     onUpdate: { self.lesson = $0 },
                     onExit: {},
-                    observation: AnyView(VStack(alignment: .leading, spacing: 18) { content() })
+                    observation: AnyView(VStack(alignment: .leading, spacing: 18) { content() }),
+                    walkthrough: walkthrough
                 )
+            } else if let walkthrough {
+                // No analyzed recording: the observation and its Walkthrough
+                // Note tab only, as on the web.
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 6) {
+                        ForEach([false, true], id: \.self) { w in
+                            Button { showWalkthrough = w } label: {
+                                Text(w ? "Walkthrough Note" : "Observation")
+                                    .font(.subheadline.weight(showWalkthrough == w ? .semibold : .medium))
+                                    .foregroundStyle(showWalkthrough == w ? AppTheme.cream : AppTheme.textSecondary)
+                                    .padding(.horizontal, 14).padding(.vertical, 8)
+                                    .background(showWalkthrough == w ? AppTheme.forest : Color.clear, in: Capsule())
+                            }
+                        }
+                    }
+                    if showWalkthrough { walkthrough } else { content() }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 18) { content() }
             }

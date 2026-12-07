@@ -10,9 +10,10 @@ struct FromMySupervisorView: View {
                 PanelHeader(
                     eyebrow: "Wivoza · Grow",
                     title: "From my supervisor",
-                    subtitle: "Observations and lesson plan reviews your supervisor sent you."
+                    subtitle: "Observations, walkthrough notes and lesson plan reviews your supervisor sent you."
                 ) { EmptyView() }
                 ReceivedObservationsList()
+                ReceivedWalkthroughsList()
                 ReceivedPlanReviewsList()
             }
             .padding()

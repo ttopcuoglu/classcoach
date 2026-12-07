@@ -11,13 +11,15 @@ enum ReportTab: String, CaseIterable {
     case summary, rubric, insights, specialist, reflect, myGrowth
     /// A supervisor's Observation, shown first when the report sits inside one.
     case observation
+    /// The observation's Walkthrough Note, last (the supervisor's side only).
+    case walkthrough
 
     /// Reflect's on/off switch, matching the web's REFLECT_SHOWN. Hidden
     /// 2026-11-19: no tab and no Discuss buttons; the code is kept.
     static let reflectShown = false
 
     /// The tabs shown in the tab bar.
-    static var shown: [ReportTab] { allCases.filter { $0 != .observation && ($0 != .reflect || reflectShown) } }
+    static var shown: [ReportTab] { allCases.filter { $0 != .observation && $0 != .walkthrough && ($0 != .reflect || reflectShown) } }
 
     /// Inside an Observation (web ObservationLessonReport): the observation
     /// report first, then the lesson as the recording heard it.
@@ -32,6 +34,7 @@ enum ReportTab: String, CaseIterable {
         case .reflect: return "Reflect"
         case .myGrowth: return "My Growth"
         case .observation: return "Observation"
+        case .walkthrough: return "Walkthrough Note"
         }
     }
 }
@@ -206,14 +209,17 @@ struct ReportView: View {
     /// Set inside a supervisor's Observation: its report is the first tab,
     /// and the teacher's own planning controls are left off.
     var observation: AnyView? = nil
+    /// The observation's Walkthrough Note tab, when there is one.
+    var walkthrough: AnyView? = nil
 
     @State private var tab: ReportTab
 
-    init(session: AudioSessionWithSegments, onUpdate: @escaping (AudioSessionWithSegments) -> Void, onExit: @escaping () -> Void, observation: AnyView? = nil) {
+    init(session: AudioSessionWithSegments, onUpdate: @escaping (AudioSessionWithSegments) -> Void, onExit: @escaping () -> Void, observation: AnyView? = nil, walkthrough: AnyView? = nil) {
         self.session = session
         self.onUpdate = onUpdate
         self.onExit = onExit
         self.observation = observation
+        self.walkthrough = walkthrough
         _tab = State(initialValue: observation != nil ? .observation : .summary)
     }
 
@@ -268,6 +274,8 @@ struct ReportView: View {
                 switch tab {
                 case .observation:
                     observation
+                case .walkthrough:
+                    walkthrough
                 case .summary:
                     OverviewTab(
                         session: session,
@@ -319,7 +327,7 @@ struct ReportView: View {
             }
 
             if observing {
-                if tab != .observation { observationDisclaimer }
+                if tab != .observation && tab != .walkthrough { observationDisclaimer }
             } else {
                 disclaimer
             }
@@ -478,7 +486,7 @@ struct ReportView: View {
     private var tabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(observing ? ReportTab.observationTabs : ReportTab.shown, id: \.self) { t in
+                ForEach(observing ? ReportTab.observationTabs + (walkthrough != nil ? [.walkthrough] : []) : ReportTab.shown, id: \.self) { t in
                     Button {
                         tab = t
                     } label: {
