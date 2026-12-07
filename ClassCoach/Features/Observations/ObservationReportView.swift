@@ -13,6 +13,11 @@ struct ObservationReportContent: View {
     /// Levels changed on this screen, shown at once while they save.
     var levelOverrides: [String: Int?] = [:]
     var showComments = true
+    /// "Save as PDF", for the share sheet (Print, Files, Mail).
+    var pdfButton = true
+
+    @State private var pdf: ObservationPDFFile?
+    @State private var pdfError: String?
 
     private var domains: [String] {
         var seen: [String] = []
@@ -60,6 +65,63 @@ struct ObservationReportContent: View {
             }
 
             professionalSection
+
+            summarySection
+
+            if pdfButton {
+                VStack(alignment: .leading, spacing: 6) {
+                    ObservationSecondaryButton(title: "Save as PDF") { makePDF() }
+                    if let pdfError { Text(pdfError).font(.footnote).foregroundStyle(AppTheme.terracotta600) }
+                }
+            }
+        }
+        .sheet(item: $pdf) { f in ObservationShareSheet(items: [f.url]) }
+    }
+
+    private func makePDF() {
+        do {
+            let url = try ObservationPDF.make(observation: observation, report: report, level: level)
+            pdf = ObservationPDFFile(url: url)
+            pdfError = nil
+        } catch {
+            pdfError = "Couldn’t make the PDF. Please try again."
+        }
+    }
+
+    // MARK: Summary of the evaluation
+
+    @ViewBuilder private var summarySection: some View {
+        let score = report.score(level: level)
+        if (report.overall?.isEmpty == false) || score != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Summary of the evaluation").font(.heading(.headline)).foregroundStyle(AppTheme.forest)
+                if let overall = report.overall, !overall.isEmpty {
+                    Text(overall).font(.subheadline).foregroundStyle(AppTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let score {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("FINAL SCORING").font(.caption2.weight(.semibold)).tracking(0.8).foregroundStyle(AppTheme.textSecondary)
+                        Text("\(String(format: "%.1f", score.average)) · \(RubricScaleLevel.name(report.levels, score.level))")
+                            .font(.heading(.title3)).foregroundStyle(AppTheme.forest)
+                        Text("Average of \(score.rated) rated component\(score.rated == 1 ? "" : "s")\(score.rated < score.of ? " (\(score.of - score.rated) without enough evidence not counted)" : "")")
+                            .font(.caption).foregroundStyle(AppTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(score.domains, id: \.domain) { d in
+                            HStack(alignment: .top) {
+                                Text(d.domain).font(.subheadline).foregroundStyle(AppTheme.textPrimary)
+                                Spacer(minLength: 8)
+                                Text(String(format: "%.1f", d.average)).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.textPrimary)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppTheme.mintTint.opacity(0.3), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AppTheme.forest.opacity(0.2)))
+                }
+            }
+            .observationCard()
         }
     }
 
@@ -180,6 +242,26 @@ struct ObservationReportContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            // One combined note per item (web report.combined): the sources
+            // it was written from are the observer's alone, behind a toggle
+            // on the draft and never shown to the teacher.
+            if !report.combined {
+                sources(c)
+            } else if onLevel != nil {
+                DisclosureGroup {
+                    sources(c).padding(.top, 6)
+                } label: {
+                    Text("What this note was written from (only you see this)")
+                        .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.textSecondary)
+                }
+                .tint(AppTheme.textSecondary)
+            }
+        }
+        .rubricCard()
+    }
+
+    @ViewBuilder private func sources(_ c: ObservationComponent) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             if let observed = c.observed, let answer = observed.answer {
                 VStack(alignment: .leading, spacing: 3) {
                     sourceLabel("Observed")
@@ -242,7 +324,6 @@ struct ObservationReportContent: View {
                 .background(AppTheme.goldTint.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
             }
         }
-        .rubricCard()
     }
 
     private func sourceLabel(_ s: String) -> some View {
@@ -331,5 +412,147 @@ struct ScaleLevelBadge: View {
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .overlay(Capsule().strokeBorder(AppTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
+    }
+}
+
+// MARK: - Save as PDF
+
+struct ObservationPDFFile: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+/// The share sheet: Print, Save to Files, Mail and the rest.
+struct ObservationShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+/// The observation as a printable PDF: what the teacher receives, the way the
+/// web's "Print or save as PDF" prints it. Editing controls and the sources
+/// of a combined note stay out; Domain 4 items left blank stay out.
+enum ObservationPDF {
+    static func make(observation o: Observation, report r: ObservationReport, level: (String, Int?) -> Int?) throws -> URL {
+        let html = self.html(o, r, level)
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792) // US Letter
+        let renderer = UIPrintPageRenderer()
+        renderer.addPrintFormatter(UIMarkupTextPrintFormatter(markupText: html), startingAtPageAt: 0)
+        renderer.setValue(page, forKey: "paperRect")
+        renderer.setValue(page.insetBy(dx: 50, dy: 50), forKey: "printableRect")
+        let data = NSMutableData()
+        UIGraphicsBeginPDFContextToData(data, page, [kCGPDFContextTitle as String: "Classroom Observation"])
+        renderer.prepare(forDrawingPages: NSRange(location: 0, length: renderer.numberOfPages))
+        for i in 0..<renderer.numberOfPages {
+            UIGraphicsBeginPDFPage()
+            renderer.drawPage(at: i, in: UIGraphicsGetPDFContextBounds())
+        }
+        UIGraphicsEndPDFContext()
+
+        let name = ["Observation", o.teacherName, ObservationFormat.shortDate(o.observedDate)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " - ")
+            .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    private static func esc(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\n", with: "<br>")
+    }
+
+    private static func levelText(_ r: ObservationReport, _ l: Int?) -> String {
+        guard let l else { return "Not enough evidence" }
+        return "Level \(l) · \(RubricScaleLevel.name(r.levels, l))"
+    }
+
+    static func html(_ o: Observation, _ r: ObservationReport, _ level: (String, Int?) -> Int?) -> String {
+        var b = ""
+        b += "<p class='eyebrow'>WIVOZA · CLASSROOM OBSERVATION</p>"
+        b += "<h1>\(esc(o.lessonTitle?.isEmpty == false ? o.lessonTitle! : "Observed lesson"))</h1>"
+        b += "<p class='meta'>\(esc(ObservationFormat.heading(o)))\(o.observerName.map { esc(" · Observed by \($0)") } ?? "")</p>"
+        if let fw = r.frameworkName, !fw.isEmpty { b += "<p class='meta'>\(esc(fw))</p>" }
+
+        b += "<h2>About This Lesson</h2>"
+        if let about = r.about, !about.isEmpty { b += "<p>\(esc(about))</p>" }
+        if let pvl = r.planVsLesson, !pvl.isEmpty { b += "<p><b>Plan and lesson: </b>\(esc(pvl))</p>" }
+        if r.recordingMissing { b += "<p class='small'>There was no usable recording, so this report rests on what the observer saw.</p>" }
+
+        if let comments = r.comments, !comments.isEmpty {
+            b += "<h2>Observer’s comments</h2><p>\(esc(comments))</p>"
+        }
+
+        if let planning = r.planning, !planning.isEmpty {
+            b += "<h2>Domain 1: Planning and Preparation</h2><p class='small'>From the lesson plan, as written.</p>"
+            for c in planning {
+                b += item(c.code, c.name, levelText(r, level(c.code, c.level)), c.explanation ?? "", nil)
+            }
+        }
+
+        var domains: [String] = []
+        for c in r.components where !domains.contains(c.domain) { domains.append(c.domain) }
+        for d in domains {
+            b += "<h2>\(esc(d))</h2>"
+            for c in r.components where c.domain == d {
+                // A combined note stands alone; an older report keeps its next step.
+                b += item(c.code, c.name, levelText(r, level(c.code, c.level)), c.reason, r.combined ? nil : c.nextStep)
+            }
+        }
+
+        // Rated by the supervisor alone: only what was filled in.
+        let filled = r.professional.filter { level($0.code, $0.level) != nil || !$0.reason.trimmingCharacters(in: .whitespaces).isEmpty }
+        var pdomains: [String] = []
+        for c in filled where !pdomains.contains(c.domain) { pdomains.append(c.domain) }
+        for d in pdomains {
+            b += "<h2>\(esc(d.isEmpty ? "Domain 4: Principled Teaching" : d))</h2>"
+            for c in filled where c.domain == d {
+                let l = level(c.code, c.level)
+                b += item(c.code, c.name, l == nil ? "" : levelText(r, l), c.reason, nil)
+            }
+        }
+
+        let score = r.score(level: level)
+        if (r.overall?.isEmpty == false) || score != nil {
+            b += "<h2>Summary of the evaluation</h2>"
+            if let overall = r.overall, !overall.isEmpty { b += "<p>\(esc(overall))</p>" }
+            if let s = score {
+                b += "<div class='score'><p class='eyebrow2'>FINAL SCORING</p>"
+                b += "<p class='big'>\(String(format: "%.1f", s.average)) · \(esc(RubricScaleLevel.name(r.levels, s.level)))</p>"
+                b += "<p class='small'>Average of \(s.rated) rated component\(s.rated == 1 ? "" : "s")\(s.rated < s.of ? " (\(s.of - s.rated) without enough evidence not counted)" : "")</p><table>"
+                for d in s.domains { b += "<tr><td>\(esc(d.domain))</td><td class='num'>\(String(format: "%.1f", d.average))</td></tr>" }
+                b += "</table></div>"
+            }
+        }
+
+        let css = """
+        body { font-family: -apple-system, Helvetica, sans-serif; font-size: 11pt; color: #1f2a24; line-height: 1.45; }
+        h1 { font-size: 20pt; color: #1F3D33; margin: 2pt 0 4pt; }
+        h2 { font-size: 13pt; color: #1F3D33; margin: 16pt 0 6pt; border-bottom: 1px solid #ddd5c4; padding-bottom: 3pt; }
+        .eyebrow { font-size: 8pt; letter-spacing: 1.5pt; color: #B8892E; font-weight: bold; margin: 0; }
+        .eyebrow2 { font-size: 8pt; letter-spacing: 1pt; color: #6b6b6b; font-weight: bold; margin: 0; }
+        .meta { color: #5b6660; margin: 0 0 2pt; font-size: 10pt; }
+        .small { color: #5b6660; font-size: 9pt; }
+        .item { margin: 0 0 10pt; page-break-inside: avoid; }
+        .code { background: #E9C46A; color: #1F3D33; font-weight: bold; font-size: 9pt; padding: 1pt 4pt; border-radius: 3pt; }
+        .name { font-weight: bold; color: #1F3D33; }
+        .level { font-weight: bold; color: #1F3D33; font-size: 10pt; margin: 3pt 0; }
+        .next { background: #FBF3DE; padding: 5pt 7pt; border-radius: 4pt; }
+        .score { border: 1px solid #c9d8d0; background: #EEF5F1; padding: 8pt 10pt; border-radius: 6pt; page-break-inside: avoid; }
+        .big { font-size: 15pt; font-weight: bold; color: #1F3D33; margin: 2pt 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 4pt; }
+        td { padding: 2pt 0; } .num { text-align: right; font-weight: bold; }
+        """
+        return "<html><head><meta charset='utf-8'><style>\(css)</style></head><body>\(b)</body></html>"
+    }
+
+    private static func item(_ code: String, _ name: String, _ level: String, _ note: String, _ next: String?) -> String {
+        var s = "<div class='item'><p><span class='code'>\(esc(code))</span> <span class='name'>\(esc(name))</span></p>"
+        if !level.isEmpty { s += "<p class='level'>\(esc(level))</p>" }
+        if !note.isEmpty { s += "<p>\(esc(note))</p>" }
+        if let next, !next.isEmpty { s += "<p class='next'><b>Next step: </b>\(esc(next))</p>" }
+        return s + "</div>"
     }
 }

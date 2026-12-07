@@ -114,8 +114,13 @@ struct ObservationReport: Decodable {
     /// Items the supervisor rates by hand: Danielson's Domain 4, or a school
     /// rubric's items a lesson can't show. Blank until the supervisor fills them.
     var professional: [ProfessionalItem]
+    /// One combined note per component, in the observer's voice: the sources
+    /// it was written from are the observer's alone (web report.combined).
+    let combined: Bool
+    /// The closing "Summary of the evaluation" paragraph.
+    let overall: String?
 
-    private enum K: String, CodingKey { case generatedAt, frameworkName, about, planVsLesson, planning, components, comments, recordingMissing, scale, professional }
+    private enum K: String, CodingKey { case generatedAt, frameworkName, about, planVsLesson, planning, components, comments, recordingMissing, scale, professional, combined, overall }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         generatedAt = c.str(.generatedAt)
@@ -130,11 +135,46 @@ struct ObservationReport: Decodable {
         let sc = c.list(.scale, RubricScaleLevel.self)
         scale = sc.count >= 2 ? sc : nil
         professional = c.list(.professional, ProfessionalItem.self)
+        combined = c.bool(.combined) ?? false
+        overall = c.str(.overall)
     }
 
     /// The levels this report is rated on.
     var levels: [RubricScaleLevel] { scale ?? RubricScaleLevel.danielson }
     var isSchoolRubric: Bool { scale != nil }
+
+    /// The final scoring from the levels as set: rated items only, by domain
+    /// and overall, halves rounding up. Mirrors observationScore on the
+    /// server and the web. `level` resolves a code to its level as shown.
+    func score(level: (String, Int?) -> Int?) -> ObservationScore? {
+        var all: [(domain: String, level: Int?)] = []
+        for c in planning ?? [] { all.append((c.domain ?? "Domain 1: Planning and Preparation", level(c.code, c.level))) }
+        for c in components { all.append((c.domain, level(c.code, c.level))) }
+        // Domain 4 (and a school rubric's hand-rated items) count only where rated.
+        for c in professional { if let l = level(c.code, c.level) { all.append((c.domain, l)) } }
+        let round1 = { (n: Double) in (n * 10).rounded() / 10 }
+        let avg = { (xs: [Int]) -> Double? in xs.isEmpty ? nil : round1(Double(xs.reduce(0, +)) / Double(xs.count)) }
+        let rated = all.compactMap(\.level)
+        guard let average = avg(rated) else { return nil }
+        var domains: [String] = []
+        for c in all where !domains.contains(c.domain) { domains.append(c.domain) }
+        let top = levels.count
+        return ObservationScore(
+            average: average,
+            level: min(top, max(1, Int((average + 0.5).rounded(.down)))),
+            rated: rated.count,
+            of: all.count,
+            domains: domains.compactMap { d in avg(all.filter { $0.domain == d }.compactMap(\.level)).map { (d, $0) } }
+        )
+    }
+}
+
+struct ObservationScore {
+    let average: Double
+    let level: Int
+    let rated: Int
+    let of: Int
+    let domains: [(domain: String, average: Double)]
 }
 
 // MARK: - A school's own rubric (server/src/lib/schoolRubric.ts)
