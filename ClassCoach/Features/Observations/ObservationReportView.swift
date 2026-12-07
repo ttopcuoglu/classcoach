@@ -58,7 +58,64 @@ struct ObservationReportContent: View {
                     }
                 }
             }
+
+            professionalSection
         }
+    }
+
+    // MARK: Rated by the supervisor alone
+
+    private func filled(_ c: ProfessionalItem) -> Bool {
+        level(c.code, c.level) != nil || !c.reason.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// Danielson's Domain 4, or a school rubric's items a lesson can't show.
+    /// Wivoza never rates them; the teacher sees only the ones filled in.
+    @ViewBuilder private var professionalSection: some View {
+        let shown = onLevel != nil ? report.professional : report.professional.filter(filled)
+        if !shown.isEmpty {
+            let groups: [String] = shown.reduce(into: []) { acc, c in if !acc.contains(c.domain) { acc.append(c.domain) } }
+            ForEach(Array(groups.enumerated()), id: \.element) { i, domain in
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(domain.isEmpty ? "Domain 4: Principled Teaching" : domain).font(.heading(.headline)).foregroundStyle(AppTheme.forest)
+                        if i == 0 {
+                            Text(onLevel != nil
+                                 ? "Yours to rate from what you know of their work beyond this lesson. Wivoza doesn’t rate \(report.isSchoolRubric ? "items a lesson can’t show" : "these"); any you leave blank stay out of the report and the final scoring."
+                                 : "From the observer’s own knowledge of your work beyond this lesson.")
+                                .font(.caption).foregroundStyle(AppTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    ForEach(shown.filter { $0.domain == domain }) { c in
+                        professionalCard(c)
+                    }
+                }
+            }
+        }
+    }
+
+    private func professionalCard(_ c: ProfessionalItem) -> some View {
+        let lv = level(c.code, c.level)
+        return VStack(alignment: .leading, spacing: 10) {
+            RubricComponentHeader(code: c.code, name: c.name)
+            if let onLevel {
+                ObservationLevelPicker(value: lv, suggested: nil, levels: report.levels, emptyLabel: "Not rated") { onLevel(c.code, $0) }
+            } else if let lv {
+                if report.isSchoolRubric {
+                    ScaleLevelBadge(level: lv, levels: report.levels)
+                } else {
+                    RubricLevelBadge(level: lv)
+                }
+            }
+            if !c.reason.isEmpty {
+                Text(c.reason).font(.subheadline).foregroundStyle(AppTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if onLevel != nil {
+                Text("Notes on these can be written on the web.").font(.caption).foregroundStyle(AppTheme.textSecondary)
+            }
+        }
+        .rubricCard()
     }
 
     private var about: some View {
@@ -111,9 +168,13 @@ struct ObservationReportContent: View {
         return VStack(alignment: .leading, spacing: 10) {
             RubricComponentHeader(code: c.code, name: c.name)
             if let onLevel {
-                ObservationLevelPicker(value: lv, suggested: c.suggestedLevel, showSuggested: true) { onLevel(c.code, $0) }
+                ObservationLevelPicker(value: lv, suggested: c.suggestedLevel, showSuggested: true, levels: report.levels) { onLevel(c.code, $0) }
             }
-            RubricLevelBadge(level: lv, source: .recording, code: c.code)
+            if report.isSchoolRubric {
+                ScaleLevelBadge(level: lv, levels: report.levels)
+            } else {
+                RubricLevelBadge(level: lv, source: .recording, code: c.code)
+            }
             if !c.reason.isEmpty {
                 Text(c.reason).font(.subheadline).foregroundStyle(AppTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -203,11 +264,14 @@ struct ObservationLevelPicker: View {
     let value: Int?
     let suggested: Int?
     var showSuggested = false
+    /// The scale, lowest first: Danielson's four or a school rubric's own.
+    var levels: [RubricScaleLevel] = RubricScaleLevel.danielson
+    var emptyLabel = "Not enough evidence"
     let onChange: (Int?) -> Void
 
     private func name(_ l: Int?) -> String {
-        guard let l, let n = AudioRubricComponent.levelNames[l] else { return "Not enough evidence" }
-        return "Level \(l) · \(n)"
+        guard let l else { return emptyLabel }
+        return "Level \(l) · \(RubricScaleLevel.name(levels, l))"
     }
 
     var body: some View {
@@ -215,10 +279,10 @@ struct ObservationLevelPicker: View {
             HStack(spacing: 8) {
                 Text("Your level").font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.forest)
                 Menu {
-                    ForEach([4, 3, 2, 1], id: \.self) { l in
+                    ForEach(levels.map(\.value).reversed(), id: \.self) { l in
                         Button(name(l)) { onChange(l) }
                     }
-                    Button("Not enough evidence") { onChange(nil) }
+                    Button(emptyLabel) { onChange(nil) }
                 } label: {
                     HStack(spacing: 4) {
                         Text(name(value)).lineLimit(1)
@@ -231,10 +295,41 @@ struct ObservationLevelPicker: View {
                 }
             }
             if showSuggested {
-                Text("Wivoza suggested \(suggested == nil ? "not enough evidence" : name(suggested))\(value != suggested ? " · changed by you" : "")")
+                Text("Wivoza suggested \(suggested.map { name($0) } ?? "not enough evidence")\(value != suggested ? " · changed by you" : "")")
                     .font(.caption).foregroundStyle(AppTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+/// A level on a school's own rubric: its name, no Danielson descriptions.
+/// Mirrors `ScaleBadge` in web/src/components/ObservationReportView.tsx.
+struct ScaleLevelBadge: View {
+    let level: Int?
+    let levels: [RubricScaleLevel]
+
+    var body: some View {
+        if let level {
+            HStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    ForEach(levels.map(\.value), id: \.self) { step in
+                        Capsule()
+                            .fill(step <= level ? AppTheme.forest : AppTheme.hairline)
+                            .frame(width: levels.count > 4 ? 18 : 24, height: 8)
+                    }
+                }
+                .accessibilityHidden(true)
+                Text("Level \(level) · \(RubricScaleLevel.name(levels, level))")
+                    .font(.subheadline.weight(.bold)).foregroundStyle(AppTheme.forest)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Level \(level) of \(levels.count): \(RubricScaleLevel.name(levels, level))")
+        } else {
+            Text("Not enough evidence in this recording")
+                .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.textSecondary)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .overlay(Capsule().strokeBorder(AppTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
     }
 }

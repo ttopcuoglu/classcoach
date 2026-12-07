@@ -648,6 +648,9 @@ struct ObservationQuestionsView: View {
 
     private var named: Bool { !details.teacher.name.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// Danielson's five, or the school's own rubric's questions.
+    private var questions: [ObservationQuestion] { ObservationQuestions.questions(for: observation.rubric) }
+
     /// The audio reached the server: into the lesson (sessionStatus) or, for
     /// an observation from before lessons existed, the old way.
     private var recorded: Bool {
@@ -682,10 +685,10 @@ struct ObservationQuestionsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Quick questions").font(.heading(.title3)).foregroundStyle(AppTheme.forest)
-                    Text("What a recording can’t capture. \(answers.count) of \(ObservationQuestions.all.count) answered.")
+                    Text("What a recording can’t capture. \(answers.count) of \(questions.count) answered.\(observation.rubric.map { " From your school’s rubric, \($0.name)." } ?? "")")
                         .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
                 }
-                ForEach(Array(ObservationQuestions.all.enumerated()), id: \.element.id) { i, q in
+                ForEach(Array(questions.enumerated()), id: \.element.id) { i, q in
                     if i > 0 { Divider().overlay(AppTheme.hairline) }
                     VStack(alignment: .leading, spacing: 8) {
                         (Text("\(i + 1). ").fontWeight(.semibold).foregroundColor(AppTheme.textSecondary)
@@ -722,7 +725,7 @@ struct ObservationQuestionsView: View {
                         .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ObservationLiveNotes(observationId: observation.id, initial: observation.notes, live: true, prompts: true)
+                ObservationLiveNotes(observationId: observation.id, initial: observation.notes, rubric: observation.rubric, live: true, prompts: true)
             }
             .observationCard()
 
@@ -846,7 +849,7 @@ struct ObservationPlanBox: View {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(AppTheme.terracotta600)
             }
-            Text("Optional. With a plan, the report adds Domain 1 and compares what was planned with what happened.")
+            Text(observation.rubric == nil ? "Optional. With a plan, the report adds Domain 1 and compares what was planned with what happened." : "Optional. With a plan, the report compares what was planned with what happened.")
                 .font(.caption).foregroundStyle(AppTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

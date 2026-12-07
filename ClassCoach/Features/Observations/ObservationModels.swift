@@ -109,8 +109,13 @@ struct ObservationReport: Decodable {
     var components: [ObservationComponent]
     var comments: String?
     let recordingMissing: Bool
+    /// A school's own rubric's levels, lowest first; nil on Danielson (1-4).
+    let scale: [RubricScaleLevel]?
+    /// Items the supervisor rates by hand: Danielson's Domain 4, or a school
+    /// rubric's items a lesson can't show. Blank until the supervisor fills them.
+    var professional: [ProfessionalItem]
 
-    private enum K: String, CodingKey { case generatedAt, frameworkName, about, planVsLesson, planning, components, comments, recordingMissing }
+    private enum K: String, CodingKey { case generatedAt, frameworkName, about, planVsLesson, planning, components, comments, recordingMissing, scale, professional }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         generatedAt = c.str(.generatedAt)
@@ -122,6 +127,99 @@ struct ObservationReport: Decodable {
         components = c.list(.components, ObservationComponent.self)
         comments = c.str(.comments)
         recordingMissing = c.bool(.recordingMissing) ?? false
+        let sc = c.list(.scale, RubricScaleLevel.self)
+        scale = sc.count >= 2 ? sc : nil
+        professional = c.list(.professional, ProfessionalItem.self)
+    }
+
+    /// The levels this report is rated on.
+    var levels: [RubricScaleLevel] { scale ?? RubricScaleLevel.danielson }
+    var isSchoolRubric: Bool { scale != nil }
+}
+
+// MARK: - A school's own rubric (server/src/lib/schoolRubric.ts)
+
+struct RubricScaleLevel: Decodable, Hashable {
+    let value: Int
+    let name: String
+
+    static let danielson: [RubricScaleLevel] = (1...4).map { RubricScaleLevel(value: $0, name: AudioRubricComponent.levelNames[$0] ?? "") }
+
+    init(value: Int, name: String) { self.value = value; self.name = name }
+    private enum K: String, CodingKey { case value, name }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        guard let v = c.int(.value) else { throw DecodingError.dataCorruptedError(forKey: .value, in: c, debugDescription: "no value") }
+        value = v
+        name = c.str(.name) ?? "Level \(v)"
+    }
+
+    static func name(_ levels: [RubricScaleLevel], _ value: Int) -> String {
+        levels.first { $0.value == value }?.name ?? "Level \(value)"
+    }
+}
+
+/// An item the supervisor rates by hand.
+struct ProfessionalItem: Decodable, Identifiable {
+    var id: String { code }
+    let code: String
+    let name: String
+    let domain: String
+    var level: Int?
+    let reason: String
+
+    private enum K: String, CodingKey { case code, name, domain, level, reason }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        guard let code = c.str(.code) else { throw DecodingError.dataCorruptedError(forKey: .code, in: c, debugDescription: "no code") }
+        self.code = code
+        name = c.str(.name) ?? code
+        domain = c.str(.domain) ?? ""
+        level = c.int(.level)
+        reason = c.str(.reason) ?? ""
+    }
+}
+
+/// The rubric an observation started under (a copy; later edits never reach it).
+struct ObservationRubric: Decodable {
+    let name: String
+    let components: [Item]
+    let questions: [ObservationQuestion]
+
+    struct Item: Decodable {
+        let code: String
+        let name: String
+        let description: String
+        let observable: Bool
+
+        private enum K: String, CodingKey { case code, name, description, observable }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: K.self)
+            guard let code = c.str(.code) else { throw DecodingError.dataCorruptedError(forKey: .code, in: c, debugDescription: "no code") }
+            self.code = code
+            name = c.str(.name) ?? code
+            description = c.str(.description) ?? ""
+            observable = c.bool(.observable) ?? true
+        }
+    }
+
+    private struct RawQuestion: Decodable {
+        let id: String
+        let codes: [String]
+        let title: String
+        let text: String
+        let options: [RawOption]
+    }
+    private struct RawOption: Decodable { let key: String; let label: String }
+
+    private enum K: String, CodingKey { case name, components, questions }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        name = c.str(.name) ?? "School rubric"
+        components = c.list(.components, Item.self)
+        questions = c.list(.questions, RawQuestion.self).map {
+            ObservationQuestion(id: $0.id, codes: $0.codes, title: $0.title, text: $0.text, options: $0.options.map { (key: $0.key, label: $0.label) })
+        }
     }
 }
 
@@ -129,6 +227,7 @@ struct ObservationReport: Decodable {
 extension ObservationReport {
     mutating func setLevel(_ level: Int?, code: String) {
         for i in components.indices where components[i].code == code { components[i].level = level }
+        for i in professional.indices where professional[i].code == code { professional[i].level = level }
     }
 }
 
@@ -160,6 +259,8 @@ struct Observation: Decodable, Identifiable {
     let sessionStatus: String?
     let plan: Plan?
     var report: ObservationReport?
+    /// The school's own rubric this observation uses; nil for Danielson.
+    let rubric: ObservationRubric?
 
     // Received (teacher)
     let observerName: String?
@@ -172,7 +273,7 @@ struct Observation: Decodable, Identifiable {
 
     private enum K: String, CodingKey {
         case id, teacherId, teacherName, lessonTitle, subject, gradeLevel, observedAt, durationSec, status, sentAt, recordingNow
-        case failureReason, answers, notes, closingNote, answeredAt, hasRecording, sessionId, sessionStatus, plan, report
+        case failureReason, answers, notes, closingNote, answeredAt, hasRecording, sessionId, sessionStatus, plan, report, rubric
         case observerName, hasLesson
     }
 
@@ -204,6 +305,7 @@ struct Observation: Decodable, Identifiable {
         sessionStatus = c.str(.sessionStatus)
         plan = (try? c.decodeIfPresent(Plan.self, forKey: .plan)) ?? nil
         report = (try? c.decodeIfPresent(ObservationReport.self, forKey: .report)) ?? nil
+        rubric = (try? c.decodeIfPresent(ObservationRubric.self, forKey: .rubric)) ?? nil
         observerName = c.str(.observerName)
         hasLesson = c.bool(.hasLesson) ?? false
     }
@@ -311,6 +413,33 @@ enum ObservationQuestions {
     ]
 
     static let grades = ["6", "7", "8", "9", "10", "11", "12"]
+
+    // A school's own rubric (web/src/lib/observationQuestions.ts): its
+    // questions, and its observable items as note tags.
+
+    static func questions(for rubric: ObservationRubric?) -> [ObservationQuestion] {
+        guard let rubric, !rubric.questions.isEmpty else { return rubric == nil ? all : [] }
+        return rubric.questions
+    }
+
+    static func tags(for rubric: ObservationRubric?) -> [(code: String, label: String)] {
+        guard let rubric else { return noteTags }
+        return rubric.components.filter(\.observable).map { ($0.code, "\($0.code) \($0.name)") }
+    }
+
+    static func tagLabel(_ code: String?, rubric: ObservationRubric?) -> String? {
+        guard let code else { return nil }
+        return tags(for: rubric).first { $0.code == code }?.label ?? code
+    }
+
+    /// On a school's rubric, its first four observable items no question asks about.
+    static func prompts(for rubric: ObservationRubric?) -> [(code: String, label: String, placeholder: String)] {
+        guard let rubric else { return notePrompts }
+        let asked = Set(rubric.questions.flatMap(\.codes))
+        return rubric.components.filter { $0.observable && !asked.contains($0.code) }.prefix(4).map {
+            ($0.code, $0.name, $0.description.isEmpty ? "What did you see of \($0.name.lowercased())?" : $0.description)
+        }
+    }
 }
 
 // MARK: - Formatting

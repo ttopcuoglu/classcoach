@@ -410,7 +410,7 @@ struct ObservationRecordCard: View {
                     Text("You can also open this observation on another device (a laptop, say) and take notes there while this one records.")
                         .font(.caption).foregroundStyle(AppTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    ObservationLiveNotes(observationId: current.id, initial: current.notes, live: true)
+                    ObservationLiveNotes(observationId: current.id, initial: current.notes, rubric: current.rubric, live: true)
                 }
                 .observationCard()
             }
@@ -530,7 +530,7 @@ struct ObservationRemoteRecording: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your notes").font(.heading(.headline)).foregroundStyle(AppTheme.forest)
-                ObservationLiveNotes(observationId: observation.id, initial: observation.notes, live: true)
+                ObservationLiveNotes(observationId: observation.id, initial: observation.notes, rubric: observation.rubric, live: true)
             }
             .observationCard()
         }
@@ -546,6 +546,8 @@ struct ObservationRemoteRecording: View {
 struct ObservationLiveNotes: View {
     let observationId: String
     let initial: [ObservationNote]
+    /// The school's own rubric, when the observation uses one: its items are the tags.
+    var rubric: ObservationRubric? = nil
     var live = false
     var prompts = false
 
@@ -558,14 +560,14 @@ struct ObservationLiveNotes: View {
     @FocusState private var focused: Bool
 
     private var placeholder: String {
-        ObservationQuestions.notePrompts.first { $0.code == code }?.placeholder ?? "What you see: the room, the walls, groups, student work"
+        ObservationQuestions.prompts(for: rubric).first { $0.code == code }?.placeholder ?? "What you see: the room, the walls, groups, student work"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if prompts {
                 FlowLayout(spacing: 8) {
-                    ForEach(ObservationQuestions.notePrompts, id: \.code) { p in
+                    ForEach(ObservationQuestions.prompts(for: rubric), id: \.code) { p in
                         Button {
                             code = p.code
                             focused = true
@@ -595,12 +597,12 @@ struct ObservationLiveNotes: View {
             HStack(spacing: 10) {
                 Menu {
                     Button("About anything") { code = "" }
-                    ForEach(ObservationQuestions.noteTags, id: \.code) { t in
+                    ForEach(ObservationQuestions.tags(for: rubric), id: \.code) { t in
                         Button(t.label) { code = t.code }
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(code.isEmpty ? "About anything" : (ObservationQuestions.tagLabel(code) ?? code))
+                        Text(code.isEmpty ? "About anything" : (ObservationQuestions.tagLabel(code, rubric: rubric) ?? code))
                         Image(systemName: "chevron.up.chevron.down").font(.caption2)
                     }
                     .font(.subheadline).foregroundStyle(AppTheme.textPrimary)
@@ -626,7 +628,7 @@ struct ObservationLiveNotes: View {
 
             ForEach(notes) { n in
                 HStack(alignment: .top, spacing: 10) {
-                    (Text("\(ObservationFormat.clock(n.atSec))\(ObservationQuestions.tagLabel(n.code).map { " · \($0)" } ?? "") · ")
+                    (Text("\(ObservationFormat.clock(n.atSec))\(ObservationQuestions.tagLabel(n.code, rubric: rubric).map { " · \($0)" } ?? "") · ")
                         .font(.caption).foregroundColor(AppTheme.textSecondary)
                      + Text(n.text).font(.subheadline).foregroundColor(AppTheme.textPrimary))
                         .fixedSize(horizontal: false, vertical: true)
