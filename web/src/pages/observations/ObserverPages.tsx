@@ -83,6 +83,17 @@ const STATUS_LABEL: Record<ObservationStatus, { label: string; tone: string }> =
   sent: { label: 'Sent', tone: 'bg-forest text-cream' },
 }
 
+/// The list's label: the step when the server sends one (a recording that
+/// arrived from a watch is "recording" until its questions are answered),
+/// else the status.
+const STEP_LABEL: Record<NonNullable<ObservationSummary['step']>, { label: string; tone: string }> = {
+  not_recorded: { label: 'Not recorded yet', tone: 'bg-cream text-ink-soft' },
+  processing: { label: 'In progress', tone: 'bg-gold-tint text-terracotta-600' },
+  pick_voice: { label: 'Pick the teacher’s voice', tone: 'bg-gold-tint text-terracotta-600' },
+  add_answers: { label: 'Add your answers', tone: 'bg-gold-tint text-terracotta-600' },
+}
+const rowLabel = (o: ObservationSummary) => (o.step ? STEP_LABEL[o.step] : STATUS_LABEL[o.status])
+
 // ---- the list ----
 
 function ObservationsList() {
@@ -129,7 +140,7 @@ function ObservationsList() {
                   <p className="font-semibold text-ink">{o.teacherName || 'Untitled observation'}</p>
                   <p className="text-sm text-ink-soft">{observationHeading({ ...o, teacherName: '' })}</p>
                 </div>
-                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${o.recordingNow ? 'bg-terracotta/15 text-terracotta-600' : STATUS_LABEL[o.status].tone}`}>{o.recordingNow ? 'Recording now' : STATUS_LABEL[o.status].label}</span>
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${o.recordingNow ? 'bg-terracotta/15 text-terracotta-600' : rowLabel(o).tone}`}>{o.recordingNow ? 'Recording now' : rowLabel(o).label}</span>
               </Link>
               <button
                 type="button"

@@ -402,3 +402,21 @@ test('an observation’s Walkthrough tab: only its own observer, written from it
   const kept = await ctx!.prisma.walkthrough.findUnique({ where: { id: made.body.id } })
   assert.ok(kept && kept.observationId === null, 'a sent letter outlives its observation')
 })
+
+test('the list says where a recorded observation stands, not "Not recorded yet"', async () => {
+  const { observationStep } = await import('./observations.ts')
+  // A watch recording: uploaded and transcribed, the questions not answered.
+  assert.equal(observationStep('recording', 'tagging'), 'pick_voice')
+  assert.equal(observationStep('recording', 'transcribing'), 'processing')
+  assert.equal(observationStep('recording', 'analyzing'), 'processing')
+  assert.equal(observationStep('recording', 'analyzed'), 'add_answers')
+  assert.equal(observationStep('recording', 'failed'), 'add_answers')
+  assert.equal(observationStep('recording', null), 'not_recorded')
+  assert.equal(observationStep('recording', 'setup'), 'not_recorded')
+  // Answered, waiting on the voice: still the voice.
+  assert.equal(observationStep('transcribed', 'tagging'), 'pick_voice')
+  // Further on, the status already says it.
+  assert.equal(observationStep('draft', 'analyzed'), null)
+  assert.equal(observationStep('sent', 'tagging'), null)
+  assert.equal(observationStep('generating', 'analyzed'), null)
+})

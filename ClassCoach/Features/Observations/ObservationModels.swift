@@ -287,6 +287,9 @@ struct Observation: Decodable, Identifiable {
     let status: String
     let sentAt: String?
     let recordingNow: Bool
+    /// The list only: what's really next when the status alone would mislead
+    /// (server observationStep): not_recorded, processing, pick_voice, add_answers.
+    let step: String?
 
     // Detail (supervisor)
     let failureReason: String?
@@ -312,7 +315,7 @@ struct Observation: Decodable, Identifiable {
     }
 
     private enum K: String, CodingKey {
-        case id, teacherId, teacherName, lessonTitle, subject, gradeLevel, observedAt, durationSec, status, sentAt, recordingNow
+        case id, teacherId, teacherName, lessonTitle, subject, gradeLevel, observedAt, durationSec, status, sentAt, recordingNow, step
         case failureReason, answers, notes, closingNote, answeredAt, hasRecording, sessionId, sessionStatus, plan, report, rubric
         case observerName, hasLesson
     }
@@ -330,6 +333,7 @@ struct Observation: Decodable, Identifiable {
         status = c.str(.status) ?? ""
         sentAt = c.str(.sentAt)
         recordingNow = c.bool(.recordingNow) ?? false
+        step = c.str(.step)
         failureReason = c.str(.failureReason)
         // Values are option keys; anything that isn't a string is dropped.
         if let raw = (try? c.decodeIfPresent([String: ObsLenient<String>].self, forKey: .answers)) ?? nil {
@@ -546,6 +550,15 @@ enum ObservationFormat {
     /// The list's status pill (STATUS_LABEL on the web).
     static func statusLabel(_ o: Observation) -> (label: String, fg: Color, bg: Color) {
         if o.recordingNow { return ("Recording now", AppTheme.terracotta600, AppTheme.terracotta.opacity(0.15)) }
+        // A recording that arrived from the watch stays "recording" until its
+        // questions are answered; the server says what's really next.
+        switch o.step {
+        case "not_recorded": return ("Not recorded yet", AppTheme.textSecondary, AppTheme.cream)
+        case "processing": return ("In progress", AppTheme.terracotta600, AppTheme.goldTint)
+        case "pick_voice": return ("Pick the teacher’s voice", AppTheme.terracotta600, AppTheme.goldTint)
+        case "add_answers": return ("Add your answers", AppTheme.terracotta600, AppTheme.goldTint)
+        default: break
+        }
         switch o.status {
         case "recording": return ("Not recorded yet", AppTheme.textSecondary, AppTheme.cream)
         case "transcribing", "transcribed", "no_recording": return ("In progress", AppTheme.terracotta600, AppTheme.goldTint)

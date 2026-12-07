@@ -3290,6 +3290,9 @@ export type ObservationSummary = {
   sentAt: string | null
   /** Being recorded on some device right now (the list only): Record is locked elsewhere. */
   recordingNow?: boolean
+  /** The list only: what's really next when the status alone would mislead
+   *  (server observationStep). */
+  step?: 'not_recorded' | 'processing' | 'pick_voice' | 'add_answers' | null
 }
 export type Observation = ObservationSummary & {
   failureReason: string | null

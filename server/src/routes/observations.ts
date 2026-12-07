@@ -230,12 +230,39 @@ observationsRouter.get('/', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
   const [rows, live] = await Promise.all([
-    prisma.observation.findMany({ where: { observerId: me.id }, select: LIST_SELECT, orderBy: { observedAt: 'desc' } }),
+    prisma.observation.findMany({
+      where: { observerId: me.id },
+      select: { ...LIST_SELECT, session: { select: { status: true, durationSec: true } } },
+      orderBy: { observedAt: 'desc' },
+    }),
     recordingNow(me.id),
   ])
   // Which one is being recorded now, so Record is locked on every other device.
-  res.json(rows.map((r) => ({ ...r, recordingNow: r.id === live?.id })))
+  res.json(
+    rows.map(({ session, ...r }) => ({
+      ...r,
+      // A recording that arrived from a watch or another device has its
+      // length on the lesson, not yet on the observation.
+      durationSec: r.durationSec ?? session?.durationSec ?? null,
+      recordingNow: r.id === live?.id,
+      step: observationStep(r.status, session?.status ?? null),
+    })),
+  )
 })
+
+/// Where an observation stands, for the list's label (2026-12-07). Its own
+/// status stays "recording" until the questions are answered, even once the
+/// audio is uploaded and transcribed, so a finished watch recording read
+/// "Not recorded yet". The lesson's status says what's really next. Null:
+/// the status says it well enough.
+export function observationStep(status: string, sessionStatus: string | null): 'not_recorded' | 'processing' | 'pick_voice' | 'add_answers' | null {
+  if (sessionStatus === 'tagging' && !['draft', 'sent', 'failed', 'pending', 'generating'].includes(status)) return 'pick_voice'
+  if (status !== 'recording') return null
+  if (sessionStatus === 'transcribing' || sessionStatus === 'analyzing') return 'processing'
+  // Transcribed and read, or no usable recording: the questions are next.
+  if (sessionStatus === 'analyzed' || sessionStatus === 'failed') return 'add_answers'
+  return 'not_recorded'
+}
 
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
 

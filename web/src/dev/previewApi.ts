@@ -2474,7 +2474,18 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       const o = previewObservations.find((x) => x.id === received[1] && x.sentAt)
       return o ? { ...previewObservationOut(o), observerName: 'Preview Dept Head' } : null
     }
-    if (route === '/api/observations' && method === 'GET') return previewObservations.map(previewObservationOut)
+    if (route === '/api/observations' && method === 'GET')
+      return previewObservations.map((o) => {
+        const out = previewObservationOut(o)
+        // As the server's observationStep, for the list's label.
+        const ss = out.sessionStatus
+        const step = ss === 'tagging' && !['draft', 'sent', 'failed', 'pending', 'generating'].includes(o.status) ? 'pick_voice'
+          : o.status !== 'recording' ? null
+          : ss === 'transcribing' || ss === 'analyzing' ? 'processing'
+          : ss === 'analyzed' || ss === 'failed' ? 'add_answers'
+          : 'not_recorded'
+        return { ...out, durationSec: o.durationSec ?? (o.id === 'preview-obs-watch' ? 1383 : null), step }
+      })
     if (route === '/api/observations' && method === 'POST') {
       const teacher = body.teacherId ? { u4: 'Maya Chen', u8: 'Jordan Ellis', u9: 'Michael Tork' }[String(body.teacherId) as 'u4'] : null
       const o: PreviewObservation = {
@@ -3034,7 +3045,22 @@ const previewObservations: PreviewObservation[] = (() => {
       { code: 'III-A-1', name: 'Parent/Family Engagement', domain: 'Standard III: Family and Community Engagement', level: null, reason: '' },
     ],
   } as PreviewObservation['report']
-  return [onRubric, draft, sent]
+  // Recorded on a watch (2026-12-07): uploaded and read, nobody named and
+  // no questions answered yet, so its status is still "recording".
+  const fromWatch: PreviewObservation = {
+    ...base('preview-obs-watch', 'recording', null),
+    teacherId: null,
+    teacherName: '',
+    lessonTitle: null,
+    subject: null,
+    gradeLevel: null,
+    observedAt: daysAgo(0),
+    durationSec: null,
+    answers: null,
+    notes: [],
+    answeredAt: null,
+  }
+  return [fromWatch, onRubric, draft, sent]
 })()
 
 const previewRubrics: { id: string; name: string; status: string; failureReason: string | null; sourceName: string | null; createdAt: string; updatedAt: string; activatedAt: string | null; spec: typeof PREVIEW_RUBRIC_SPEC | null }[] = [
