@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { TeacherBox, type TeacherPick } from '../../components/SchoolTeacherBox'
-import { LetterHeader, WalkthroughLetterView, walkthroughWhen } from '../../components/WalkthroughLetterView'
+import { LetterHeader, WalkthroughLetterView, letterHeadings, walkthroughWhen } from '../../components/WalkthroughLetterView'
 import {
   createWalkthrough,
   deleteWalkthrough,
@@ -434,7 +434,7 @@ function DraftEditor({
           <p>Dear {walkthrough.greetingName},</p>
           <Grow value={letter.summary} label="Introduction" onChange={(summary) => edit({ summary })} onBlur={() => save({ summary: letterRef.current.summary })} />
           <ListPart
-            title={narrative ? 'Strengths paragraph' : 'What stood out'}
+            title={narrative ? 'Strengths paragraph' : letterHeadings(letter).strengths}
             narrative={narrative}
             items={letter.strengths}
             max={6}
@@ -443,7 +443,7 @@ function DraftEditor({
             onSave={(strengths) => save({ strengths })}
           />
           <ListPart
-            title={narrative ? 'Next step paragraph' : letter.improvements.length > 1 ? 'Two things to try' : 'One thing to try'}
+            title={narrative ? 'Next step paragraph' : letterHeadings(letter).improvements}
             narrative={narrative}
             items={letter.improvements}
             max={2}
@@ -515,14 +515,19 @@ function DraftEditor({
 }
 
 const TONES: { key: WalkthroughTone; label: string; hint: string }[] = [
+  { key: 'standard', label: 'Standard', hint: 'Wivoza’s usual voice: warm, specific and professional' },
   { key: 'warmer', label: 'Warmer', hint: 'More appreciation and encouragement' },
   { key: 'friendlier', label: 'Friendlier', hint: 'Casual, like a note from a colleague' },
   { key: 'firmer', label: 'Firmer', hint: 'Direct; the next step as a clear expectation' },
   { key: 'formal', label: 'More formal', hint: 'A professional register, for the file' },
+  { key: 'coaching', label: 'Coaching', hint: 'Reflective questions that lead to the next step' },
+  { key: 'supportive', label: 'Supportive', hint: 'For a new or struggling teacher: one small step and an offer of help' },
+  { key: 'celebratory', label: 'Celebratory', hint: 'For a strong lesson: recognition, and a way to build on it or share it' },
   { key: 'shorter', label: 'Shorter', hint: 'About a third shorter' },
 ]
 const FORMATS: { key: WalkthroughFormat; label: string }[] = [
   { key: 'list', label: 'Bullet points' },
+  { key: 'glow', label: 'Glow and Grow' },
   { key: 'narrative', label: 'Narrative (no bullets)' },
 ]
 

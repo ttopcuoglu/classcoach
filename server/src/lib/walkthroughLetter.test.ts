@@ -78,3 +78,18 @@ test('a narrative letter keeps its format and tone through parsing, edits, rewri
   const revise = buildWalkthroughRevisePrompt({ teacherFirstName: 'J', supervisorName: 'D', notes: 'n', letter: l, sharedRules: '' })
   assert.match(revise, /keep it that way unless asked otherwise/)
 })
+
+test('the new tones and Glow and Grow reach the prompts and survive parsing', () => {
+  const letter = { summary: 'S', strengths: ['A'], improvements: ['X'], closing: 'C' }
+  const base = { teacherFirstName: 'J', supervisorName: 'D', notes: 'n', letter, sharedRules: '' }
+  assert.match(buildWalkthroughRestylePrompt({ ...base, format: 'list', tone: 'coaching' }), /No more than three questions/)
+  assert.match(buildWalkthroughRestylePrompt({ ...base, format: 'list', tone: 'supportive' }), /ONE next step/)
+  assert.match(buildWalkthroughRestylePrompt({ ...base, format: 'list', tone: 'celebratory' }), /build on it or share it/)
+  assert.match(buildWalkthroughRestylePrompt({ ...base, format: 'list', tone: 'standard' }), /Undo any earlier tone/)
+  assert.match(buildWalkthroughRestylePrompt({ ...base, format: 'glow', tone: null }), /Glow and Grow/)
+  const l = parseWalkthroughLetter('<summary>S</summary><strength>A</strength><improvement>X</improvement>', undefined, { format: 'glow' })!
+  assert.equal(l.format, 'glow')
+  assert.equal(applyLetterEdits(l, { format: 'glow' }).format, 'glow')
+  assert.match(buildWalkthroughRevisePrompt({ ...base, letter: l }), /Keep the Glow and Grow layout/)
+  assert.match(buildWalkthroughPrompt({ teacherFirstName: 'J', supervisorName: 'D', lessonTitle: null, grade: null, notes: 'n', format: 'glow', sharedRules: '' }), /Glow and Grow/)
+})

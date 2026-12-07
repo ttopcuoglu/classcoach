@@ -3702,8 +3702,8 @@ export function setLeaderAttemptSaved(id: string, saved: boolean): Promise<Leade
 // ---- Walkthroughs (routes/walkthroughs.ts) ----
 
 export type WalkthroughStatus = 'generating' | 'draft' | 'failed' | 'sent'
-export type WalkthroughFormat = 'list' | 'narrative'
-export type WalkthroughTone = 'warmer' | 'friendlier' | 'firmer' | 'formal' | 'shorter'
+export type WalkthroughFormat = 'list' | 'narrative' | 'glow'
+export type WalkthroughTone = 'standard' | 'warmer' | 'friendlier' | 'firmer' | 'formal' | 'coaching' | 'supportive' | 'celebratory' | 'shorter'
 export type WalkthroughLetter = {
   version: 1
   generatedAt: string

@@ -331,7 +331,7 @@ walkthroughsRouter.post('/:id/revise', async (req, res) => {
   }
 })
 
-// A tone ("Firmer", "Warmer"...) or a format (bullet points or narrative
+// A tone ("Firmer", "Coaching"...) or a format (bullet points, Glow and Grow or narrative
 // paragraphs) the supervisor picked: the whole letter rewritten in it, every
 // fact kept. Like Ask Wivoza, it works on the letter as it is on screen.
 walkthroughsRouter.post('/:id/restyle', async (req, res) => {
@@ -448,7 +448,7 @@ export async function writeLetter(id: string): Promise<void> {
   }
   // Written again, it keeps the tone and format the supervisor chose.
   const before = w.letter as WalkthroughLetter | null
-  const style = { format: before?.format === 'narrative' ? ('narrative' as const) : undefined, tone: isLetterTone(before?.tone) ? before.tone : null }
+  const style = { format: isLetterFormat(before?.format) ? before.format : undefined, tone: isLetterTone(before?.tone) ? before.tone : null }
   try {
     const system = buildWalkthroughPrompt({
       teacherFirstName: firstName(w.teacherName),

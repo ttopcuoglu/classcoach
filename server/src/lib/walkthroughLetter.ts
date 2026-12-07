@@ -16,6 +16,7 @@ export type WalkthroughLetter = {
   closing: string
   /// 'list' (the default): strengths and next steps as bullet points.
   /// 'narrative': no bullets; each item is a paragraph (2026-12-06).
+  /// 'glow': bullet points under "Glow" and "Grow" headings.
   format?: LetterFormat
   /// The tone last asked for, if any; shown on the page, never in the letter.
   tone?: LetterTone | null
@@ -27,8 +28,12 @@ export type WalkthroughLetter = {
 // one strengths paragraph and one next-step paragraph, so editing, Ask
 // Wivoza and undo work the same way.
 
-export type LetterFormat = 'list' | 'narrative'
+export type LetterFormat = 'list' | 'narrative' | 'glow'
 export const LETTER_TONES = {
+  standard: {
+    label: 'Standard',
+    rule: 'Standard: Wivoza\'s usual voice. Warm, specific, professional and encouraging, never gushing; the next step framed as something small and concrete to try, never as a failing. Undo any earlier tone.',
+  },
   warmer: {
     label: 'Warmer',
     rule: 'Warmer: more appreciation and encouragement, more personal ("I loved seeing..."), while staying professional and specific. Keep the next step, framed as something you are excited to see.',
@@ -45,6 +50,18 @@ export const LETTER_TONES = {
     label: 'More formal',
     rule: 'More formal: a professional register, as for a document placed in a file. No contractions, no exclamation points, complete sentences, still written to the teacher ("you").',
   },
+  coaching: {
+    label: 'Coaching',
+    rule: 'Coaching: invite reflection. Keep the strengths specific, and add a short question to some of them ("What made that routine stick?"). Turn the next step into one or two reflective questions that lead toward it ("What might change if you checked in with the back tables first?"), then name the step plainly once. End by inviting them to talk it through with you. No more than three questions in the whole letter.',
+  },
+  supportive: {
+    label: 'Supportive',
+    rule: 'Supportive: for a teacher who is new or finding things hard. Gentle and reassuring; lead with what is working and say that it matters. Keep to ONE next step, made very small and concrete, and offer your help with it ("I\'m glad to plan this with you" or "Let\'s look at it together"). Never pile on, and never sound worried about them.',
+  },
+  celebratory: {
+    label: 'Celebratory',
+    rule: 'Celebratory: for a strong lesson. Lead with recognition and say plainly what made it strong for students. The next step becomes a way to build on it or share it (for example, letting a colleague see the routine), not a fix. Proud and genuine, never gushing; at most one exclamation point.',
+  },
   shorter: {
     label: 'Shorter',
     rule: 'Shorter: cut it by about a third. Fewer words in every part; if there are more than two strengths, drop the weakest. Keep the next step.',
@@ -52,10 +69,12 @@ export const LETTER_TONES = {
 } as const
 export type LetterTone = keyof typeof LETTER_TONES
 export const isLetterTone = (v: unknown): v is LetterTone => typeof v === 'string' && Object.hasOwn(LETTER_TONES, v)
-export const isLetterFormat = (v: unknown): v is LetterFormat => v === 'list' || v === 'narrative'
+export const isLetterFormat = (v: unknown): v is LetterFormat => v === 'list' || v === 'narrative' || v === 'glow'
 
 /// How the strengths and next steps are laid out, in the model's tags.
 function formatRule(format: LetterFormat): string {
+  if (format === 'glow')
+    return 'Glow and Grow: the page shows the strengths under "Glow" and the next steps under "Grow". Each strength in its own <strength> tag, starting with what the teacher did ("You asked students to explain..."), and each next step in its own <improvement> tag, starting with a verb ("Check in with..."). One or two sentences each. Don\'t write the words "Glow" or "Grow" yourself.'
   return format === 'narrative'
     ? 'Narrative, no bullet points: the letter reads as flowing paragraphs. Put ALL the strengths in ONE <strength> tag as a single paragraph (linked with transitions such as "I also noticed"), and the next step (or two) in ONE <improvement> tag as a single paragraph that reads on naturally from the strengths ("One thing I\'d like you to try...").'
     : 'Bullet points: each strength in its own <strength> tag and each next step in its own <improvement> tag, one or two sentences each.'
@@ -80,7 +99,7 @@ export function buildWalkthroughPrompt(input: {
   sharedRules: string
 }): string {
   const narrative = input.format === 'narrative'
-  const style = [narrative ? `- ${formatRule('narrative')}` : null, input.tone ? `- Tone. ${LETTER_TONES[input.tone].rule}` : null].filter(Boolean)
+  const style = [input.format && input.format !== 'list' ? `- ${formatRule(input.format)}` : null, input.tone ? `- Tone. ${LETTER_TONES[input.tone].rule}` : null].filter(Boolean)
   const lesson = [input.grade ? `grade ${input.grade}` : null, input.lessonTitle ? `"${input.lessonTitle}"` : null].filter(Boolean).join(' ')
   return `You are helping a school leader, ${input.supervisorName}, write up a short walkthrough visit to ${input.teacherFirstName}'s classroom${lesson ? ` (${lesson})` : ''}. The write-up is a letter to the teacher, like a warm, professional email from their leader. ${input.supervisorName} reads and edits it before sending.
 
@@ -146,7 +165,7 @@ ${letterAsTags(input.letter)}
 How to edit it:
 - Make the change ${input.supervisorName} asks for, and only that. Keep every other part word for word.
 - Facts come from the notes above or from what ${input.supervisorName} tells you they saw. Never invent a moment, a number or a detail.
-- Keep the letter's shape: an introduction paragraph (<summary>), strengths (at most 6), things to try (at most 2), a conclusion paragraph (<closing>). If asked to remove all things to try, leave none.${input.letter.format === 'narrative' ? `\n- The letter is written as paragraphs, with no bullet points; keep it that way unless asked otherwise. ${formatRule('narrative')}` : ''}
+- Keep the letter's shape: an introduction paragraph (<summary>), strengths (at most 6), things to try (at most 2), a conclusion paragraph (<closing>). If asked to remove all things to try, leave none.${input.letter.format === 'narrative' ? `\n- The letter is written as paragraphs, with no bullet points; keep it that way unless asked otherwise. ${formatRule('narrative')}` : input.letter.format === 'glow' ? `\n- Keep the Glow and Grow layout unless asked otherwise. ${formatRule('glow')}` : ''}
 - Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels.
 - If the request isn't about this letter, return the letter unchanged.
 
@@ -181,7 +200,7 @@ ${input.tone ? `- Tone. ${LETTER_TONES[input.tone].rule}\n` : ''}- Format. ${for
 
 How to rewrite it:
 - Change how it is said, not what it says. Keep every strength and next step the letter has now${input.tone === 'shorter' ? ' (except as the Shorter rule allows)' : ''}, with their facts, and add no new ones. Never invent a moment, a number or a detail.
-- Keep the introduction (<summary>) and the conclusion (<closing>) as one paragraph each.
+- Keep the introduction (<summary>) and the conclusion (<closing>) as one paragraph each, and rewrite them in the tone too: every part should sound like it, not only the middle.
 - Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels or level words.
 
 Return the whole letter in the same tags, in this order: <summary>, the <strength> tags, the <improvement> tags, <closing>. Plain text only, no markdown.
@@ -210,7 +229,7 @@ export function parseWalkthroughLetter(
     strengths,
     improvements: all('improvement').slice(0, caps.improvements),
     closing: clean(extractTag(text, 'closing')),
-    ...(style.format === 'narrative' ? { format: 'narrative' as const } : {}),
+    ...(style.format && style.format !== 'list' ? { format: style.format } : {}),
     ...(style.tone ? { tone: style.tone } : {}),
   }
 }

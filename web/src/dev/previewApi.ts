@@ -2352,7 +2352,7 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
     // paragraphs; a tone is marked on the closing.
     if (one[2] === 'restyle' && w.letter) {
       const l = { ...w.letter, ...((body.letter as object) ?? {}) }
-      const format = body.format === 'narrative' || body.format === 'list' ? body.format : (l.format ?? 'list')
+      const format = body.format === 'narrative' || body.format === 'list' || body.format === 'glow' ? body.format : (l.format ?? 'list')
       const tone = typeof body.tone === 'string' ? body.tone : (l.tone ?? null)
       const strengths = format === 'narrative' && l.format !== 'narrative' ? [l.strengths.join(' I also noticed that ')] : l.strengths
       const improvements = format === 'narrative' && l.format !== 'narrative' ? [l.improvements.join(' ')] : l.improvements

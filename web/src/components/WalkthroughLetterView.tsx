@@ -26,7 +26,7 @@ export function WalkthroughLetterView({ walkthrough, letter }: { walkthrough: Wa
         {letter.format === 'narrative' && [...letter.strengths, ...letter.improvements].map((s, i) => <p key={i}>{s}</p>)}
         {letter.format !== 'narrative' && letter.strengths.length > 0 && (
           <div>
-            <p className="font-semibold text-forest">What stood out</p>
+            <p className="font-semibold text-forest">{letterHeadings(letter).strengths}</p>
             <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5">
               {letter.strengths.map((s, i) => (
                 <li key={i}>{s}</li>
@@ -36,7 +36,7 @@ export function WalkthroughLetterView({ walkthrough, letter }: { walkthrough: Wa
         )}
         {letter.format !== 'narrative' && letter.improvements.length > 0 && (
           <div>
-            <p className="font-semibold text-forest">{improvementsTitle(letter.improvements.length)}</p>
+            <p className="font-semibold text-forest">{letterHeadings(letter).improvements}</p>
             <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5">
               {letter.improvements.map((s, i) => (
                 <li key={i}>{s}</li>
@@ -58,6 +58,14 @@ export function WalkthroughLetterView({ walkthrough, letter }: { walkthrough: Wa
 /// The letter's headings, the same words on the page and in a copy.
 const improvementsTitle = (n: number) => (n === 1 ? 'One thing to try' : 'Two things to try')
 
+/// The two list headings: "Glow" and "Grow" in that format, otherwise "What
+/// stood out" and "One thing to try".
+export function letterHeadings(l: Pick<WalkthroughLetter, 'improvements' | 'format'>): { strengths: string; improvements: string } {
+  return l.format === 'glow'
+    ? { strengths: 'Glow', improvements: 'Grow' }
+    : { strengths: 'What stood out', improvements: improvementsTitle(l.improvements.filter((s) => s.trim()).length) }
+}
+
 /// The whole letter, "Dear ..." to the signature, as plain text and as simple
 /// HTML (so Word, Google Docs and email keep the headings and bullets).
 export function letterForCopy(w: Pick<Walkthrough, 'greetingName' | 'supervisorName'>, l: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing' | 'format'>) {
@@ -65,14 +73,15 @@ export function letterForCopy(w: Pick<Walkthrough, 'greetingName' | 'supervisorN
   const improvements = l.improvements.filter((s) => s.trim())
   // Narrative: no headings, no bullets, every part a paragraph.
   const narrative = l.format === 'narrative'
+  const heads = letterHeadings({ improvements, format: l.format })
   const text = [
     `Dear ${w.greetingName},`,
     l.summary,
     ...(narrative
       ? [...strengths, ...improvements]
       : [
-          strengths.length ? `What stood out\n${strengths.map((s) => `• ${s}`).join('\n')}` : '',
-          improvements.length ? `${improvementsTitle(improvements.length)}\n${improvements.map((s) => `• ${s}`).join('\n')}` : '',
+          strengths.length ? `${heads.strengths}\n${strengths.map((s) => `• ${s}`).join('\n')}` : '',
+          improvements.length ? `${heads.improvements}\n${improvements.map((s) => `• ${s}`).join('\n')}` : '',
         ]),
     l.closing,
     `Best,\n${w.supervisorName}`,
@@ -86,7 +95,7 @@ export function letterForCopy(w: Pick<Walkthrough, 'greetingName' | 'supervisorN
     `<p>${esc(l.summary)}</p>`,
     ...(narrative
       ? [...strengths, ...improvements].map((s) => `<p>${esc(s)}</p>`)
-      : [list('What stood out', strengths), list(improvementsTitle(improvements.length), improvements)]),
+      : [list(heads.strengths, strengths), list(heads.improvements, improvements)]),
     l.closing.trim() ? `<p>${esc(l.closing)}</p>` : '',
     `<p>Best,<br>${esc(w.supervisorName)}</p>`,
   ].join('')
