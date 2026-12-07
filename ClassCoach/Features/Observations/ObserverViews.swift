@@ -337,27 +337,37 @@ struct ObservationFlowView: View {
                 .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(AppTheme.terracotta.opacity(0.3)))
             } else if o.status == "draft", o.report != nil {
-                ObservationDraftEditor(
-                    observation: o,
-                    onChanged: { self.o = $0 },
-                    onEdit: startEditing,
-                    onDeleted: { dismiss() }
-                )
+                ObservationWithLessonTabs(lessonKey: analyzedLesson(o)) {
+                    ObservationDraftEditor(
+                        observation: o,
+                        onChanged: { self.o = $0 },
+                        onEdit: startEditing,
+                        onDeleted: { dismiss() }
+                    )
+                } load: { try await AudioCoachingService.getSession(id: $0) }
             } else {
-                if let sentAt = o.sentAt {
-                    Text("Sent to \(o.teacherName) on \(ObservationFormat.longDate(ObservationFormat.date(sentAt)) ?? "").")
-                        .font(.subheadline).foregroundStyle(AppTheme.forest)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(AppTheme.mintTint.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-                }
-                if let report = o.report {
-                    ObservationReportContent(observation: o, report: report)
-                }
+                ObservationWithLessonTabs(lessonKey: analyzedLesson(o)) {
+                    if let sentAt = o.sentAt {
+                        Text("Sent to \(o.teacherName) on \(ObservationFormat.longDate(ObservationFormat.date(sentAt)) ?? "").")
+                            .font(.subheadline).foregroundStyle(AppTheme.forest)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(AppTheme.mintTint.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    if let report = o.report {
+                        ObservationReportContent(observation: o, report: report)
+                    }
+                } load: { try await AudioCoachingService.getSession(id: $0) }
             }
         } else {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
+    }
+
+    /// The recording's lesson, once Wivoza has read it (web: sessionId when
+    /// analyzed): what the Summary, Insights and Content Specialist tabs draw.
+    private func analyzedLesson(_ o: Observation) -> String? {
+        o.sessionStatus == "analyzed" ? o.sessionId : nil
     }
 
     private func preparingLine(_ o: Observation) -> String {
@@ -366,6 +376,46 @@ struct ObservationFlowView: View {
         case "tagging": return "Pick the teacher’s voice above, and Wivoza will analyze the lesson and write the report."
         case "analyzing": return "Wivoza is analyzing the lesson, the same way it reads a teacher’s own recording."
         default: return "Wivoza is combining the recording, your answers, your notes and the plan. This usually takes under a minute. You can leave this page; the draft will be waiting under Observations."
+        }
+    }
+}
+
+// MARK: - The lesson tabs beside the observation
+
+/// The observation with the recording's lesson beside it: Observation,
+/// Summary, Insights, Content Specialist, drawn by the same report a teacher
+/// reads for their own lesson (web ObservationLessonReport). Until the lesson
+/// loads, or with no lesson (no recording, or not yet analyzed), the
+/// observation shows on its own.
+struct ObservationWithLessonTabs<Content: View>: View {
+    /// What to load: a session id (supervisor) or the observation id
+    /// (teacher); nil when there is no lesson to show.
+    let lessonKey: String?
+    @ViewBuilder let content: () -> Content
+    let load: (String) async throws -> AudioSessionWithSegments
+
+    @State private var lesson: AudioSessionWithSegments?
+
+    var body: some View {
+        Group {
+            if let lesson, lessonKey != nil {
+                ReportView(
+                    session: lesson,
+                    onUpdate: { self.lesson = $0 },
+                    onExit: {},
+                    observation: AnyView(VStack(alignment: .leading, spacing: 18) { content() })
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 18) { content() }
+            }
+        }
+        .task(id: lessonKey) {
+            guard let lessonKey else {
+                lesson = nil
+                return
+            }
+            // No lesson is fine: the observation still shows on its own.
+            lesson = try? await load(lessonKey)
         }
     }
 }

@@ -358,6 +358,10 @@ struct OverviewTab: View {
     let onNavigateInsights: (InsightsSection) -> Void
     /// A Content Specialist highlight opens its own tab.
     var onOpenSpecialist: () -> Void = {}
+    /// Inside a supervisor's Observation: the focus, planning and school focus
+    /// controls belong to the teacher's own lessons, so they're left off
+    /// (web ObservationViewContext).
+    var observing = false
 
     private var m: OverviewMetrics { OverviewMetrics(session) }
 
@@ -426,8 +430,10 @@ struct OverviewTab: View {
             // well first, then what to try. The planning ticks open under it;
             // while choosing they stand in for the Try next time list.
             focusCard
-            planningCard
-            if moreOpen && !choosingForPlan { tryNextTimeCard }
+            if !observing {
+                planningCard
+                if moreOpen && !choosingForPlan { tryNextTimeCard }
+            }
         }
     }
 
@@ -551,7 +557,7 @@ struct OverviewTab: View {
                         Text("From \(focus.section)")
                     }
                     Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 4) {
+                    if !observing { VStack(alignment: .trailing, spacing: 4) {
                         // With no suggestion to go back to, the way out is to clear it.
                         if let chosen, suggested?.id != chosen.id {
                             Button(suggested == nil ? "Clear my focus" : "Back to the suggestion") { chooseFocus(nil) }
@@ -566,12 +572,12 @@ struct OverviewTab: View {
                                 withAnimation { moreOpen.toggle() }
                             }
                         }
-                    }
+                    } }
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Color(hex: 0x8E3F22))
                 // The school focus idea, closed until "Want more to try?" (or
                 // planning) opens the rest; with nothing more to open, it shows.
-                if moreOpen || choosingForPlan || items.allSatisfy({ $0.id == focus.id }) {
+                if !observing && (moreOpen || choosingForPlan || items.allSatisfy({ $0.id == focus.id })) {
                     SchoolFocusIdeaRow(session: session, onUpdate: onUpdate)
                         .padding(.top, 4)
                 }

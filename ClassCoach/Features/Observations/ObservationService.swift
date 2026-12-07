@@ -132,6 +132,12 @@ enum ObservationService {
         try await APIClient.shared.request("/api/observations/received/\(id)")
     }
 
+    /// The observed lesson, read-only (it comes back locked), for the
+    /// teacher's Summary, Insights and Content Specialist tabs.
+    static func receivedLesson(_ id: String) async throws -> AudioSessionWithSegments {
+        try await APIClient.shared.request("/api/observations/received/\(id)/lesson")
+    }
+
     // MARK: The recording
 
     /// Sends the recording and waits for the server to accept it. Into the

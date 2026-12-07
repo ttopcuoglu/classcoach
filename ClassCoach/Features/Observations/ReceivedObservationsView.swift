@@ -78,7 +78,9 @@ struct ReceivedObservationDetailView: View {
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                    ObservationReportContent(observation: o, report: report)
+                    ObservationWithLessonTabs(lessonKey: o.hasLesson ? o.id : nil) {
+                        ObservationReportContent(observation: o, report: report)
+                    } load: { try await ObservationService.receivedLesson($0) }
                 }
             }
             .padding(16)

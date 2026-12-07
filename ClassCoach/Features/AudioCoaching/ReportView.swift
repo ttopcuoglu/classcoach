@@ -9,13 +9,19 @@ enum ReportTab: String, CaseIterable {
     /// Self Evaluation sits right after Summary since 2026-11-19 (the
     /// user's call), as on the web.
     case summary, rubric, insights, specialist, reflect, myGrowth
+    /// A supervisor's Observation, shown first when the report sits inside one.
+    case observation
 
     /// Reflect's on/off switch, matching the web's REFLECT_SHOWN. Hidden
     /// 2026-11-19: no tab and no Discuss buttons; the code is kept.
     static let reflectShown = false
 
     /// The tabs shown in the tab bar.
-    static var shown: [ReportTab] { allCases.filter { $0 != .reflect || reflectShown } }
+    static var shown: [ReportTab] { allCases.filter { $0 != .observation && ($0 != .reflect || reflectShown) } }
+
+    /// Inside an Observation (web ObservationLessonReport): the observation
+    /// report first, then the lesson as the recording heard it.
+    static let observationTabs: [ReportTab] = [.observation, .summary, .insights, .specialist]
 
     var label: String {
         switch self {
@@ -25,6 +31,7 @@ enum ReportTab: String, CaseIterable {
         case .rubric: return "Self Evaluation"
         case .reflect: return "Reflect"
         case .myGrowth: return "My Growth"
+        case .observation: return "Observation"
         }
     }
 }
@@ -196,8 +203,21 @@ struct ReportView: View {
     let session: AudioSessionWithSegments
     let onUpdate: (AudioSessionWithSegments) -> Void
     let onExit: () -> Void
+    /// Set inside a supervisor's Observation: its report is the first tab,
+    /// and the teacher's own planning controls are left off.
+    var observation: AnyView? = nil
 
-    @State private var tab: ReportTab = .summary
+    @State private var tab: ReportTab
+
+    init(session: AudioSessionWithSegments, onUpdate: @escaping (AudioSessionWithSegments) -> Void, onExit: @escaping () -> Void, observation: AnyView? = nil) {
+        self.session = session
+        self.onUpdate = onUpdate
+        self.onExit = onExit
+        self.observation = observation
+        _tab = State(initialValue: observation != nil ? .observation : .summary)
+    }
+
+    private var observing: Bool { observation != nil }
     @State private var section: InsightsSection = .talk
     @State private var rubricOpen = false
     @State private var focusMetric: FocusMetric?
@@ -225,8 +245,10 @@ struct ReportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Button("← Back to sessions", action: onExit)
-                    .font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.textSecondary)
+                if !observing {
+                    Button("← Back to sessions", action: onExit)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.textSecondary)
+                }
                 Spacer()
                 // Tagging the wrong voice swapped teacher and student talk
                 // through the whole report, and there was no way back from it
@@ -244,6 +266,8 @@ struct ReportView: View {
 
             Group {
                 switch tab {
+                case .observation:
+                    observation
                 case .summary:
                     OverviewTab(
                         session: session,
@@ -252,13 +276,17 @@ struct ReportView: View {
                         readingMoment: readingMoment,
                         onUpdate: onUpdate,
                         onNavigateInsights: { target in section = target; tab = .insights },
-                        onOpenSpecialist: { tab = .specialist }
+                        onOpenSpecialist: { tab = .specialist },
+                        observing: observing
                     )
                     Text("\u{1F512} Audio was used for transcription only and has been deleted.")
                         .font(.caption).foregroundStyle(AppTheme.textSecondary)
                     // Reading the summary and wanting to talk about it is the
-                    // same impulse, so the way to do that ends the page.
-                    DiscussFooter(label: "Discuss with Wivoza Coach") { discuss(.forSummary(session)) }
+                    // same impulse, so the way to do that ends the page. Not
+                    // in an Observation: the coach is the teacher's.
+                    if !observing {
+                        DiscussFooter(label: "Discuss with Wivoza Coach") { discuss(.forSummary(session)) }
+                    }
                 case .insights:
                     insights
                 case .specialist:
@@ -290,7 +318,11 @@ struct ReportView: View {
                 }
             }
 
-            disclaimer
+            if observing {
+                if tab != .observation { observationDisclaimer }
+            } else {
+                disclaimer
+            }
         }
         .task(id: "\(session.id)-\(retagCount)") { await waitForRewrittenSummary() }
         .task(id: tab) {
@@ -415,11 +447,11 @@ struct ReportView: View {
     private var cover: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("WIVOZA · LESSON DEBRIEF")
+                Text(observing ? "WIVOZA · CLASSROOM OBSERVATION" : "WIVOZA · LESSON DEBRIEF")
                     .font(.caption2.weight(.bold)).tracking(1.4)
                     .foregroundStyle(AppTheme.gold)
                 Spacer()
-                if locked {
+                if locked && !observing {
                     Label("Locked", systemImage: "lock.fill")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(AppTheme.forest)
@@ -446,7 +478,7 @@ struct ReportView: View {
     private var tabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(ReportTab.shown, id: \.self) { t in
+                ForEach(observing ? ReportTab.observationTabs : ReportTab.shown, id: \.self) { t in
                     Button {
                         tab = t
                     } label: {
@@ -511,6 +543,17 @@ struct ReportView: View {
     }
 
     private func discussSection() { discuss(.forSection(section, in: session)) }
+
+    /// Under the lesson tabs inside an Observation (the web says the same).
+    private var observationDisclaimer: some View {
+        Text("Summary, Insights and Content Specialist come from the observer’s recording, read the same way as a teacher’s own lesson. A recording made from across the room can miss quiet students and pair talk. Audio is deleted once it’s transcribed.")
+            .font(.caption2)
+            .foregroundStyle(AppTheme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AppTheme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+    }
 
     private var disclaimer: some View {
         Text("This report reflects what could be heard in your recording — talk patterns, questioning, and classroom routines. It doesn't capture lesson planning, materials, physical space, visual engagement, or anything outside class time. Automated counts above are suggestions to confirm or edit, not final judgments. Audio is never saved: it's sent once for transcription and discarded, and only the transcript and these insights are kept.")
