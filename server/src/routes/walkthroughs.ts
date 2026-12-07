@@ -344,10 +344,11 @@ walkthroughsRouter.post('/:id/restyle', async (req, res) => {
     return
   }
   const tone = isLetterTone(req.body?.tone) ? req.body.tone : null
+  const shorter = req.body?.shorter === true
   const current = req.body?.letter && typeof req.body.letter === 'object' ? applyLetterEdits(stored, req.body.letter) : stored
   const format = isLetterFormat(req.body?.format) ? req.body.format : (current.format ?? 'list')
-  if (!tone && format === (current.format ?? 'list')) {
-    res.status(400).json({ error: 'Choose a tone or a format.' })
+  if (!tone && !shorter && format === (current.format ?? 'list')) {
+    res.status(400).json({ error: 'Choose a tone, a format or a shorter note.' })
     return
   }
   const denied = await checkAndLogUsage(me.id, 'walkthrough')
@@ -364,14 +365,16 @@ walkthroughsRouter.post('/:id/restyle', async (req, res) => {
       letter: current,
       format,
       tone,
+      shorter,
       sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}`,
     })
     const resp = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 2000, system, messages: [{ role: 'user', content: 'Rewrite the letter now.' }] })
     const letter = parseWalkthroughLetter(
       resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'),
       { strengths: 6, improvements: 2 },
-      // A format change alone keeps the tone picked before.
-      { format, tone: tone ?? current.tone ?? null },
+      // A format or length change alone keeps the tone picked before;
+      // "shorter" is a length, never the letter's tone.
+      { format, tone: tone && tone !== 'shorter' ? tone : current.tone === 'shorter' ? null : (current.tone ?? null) },
     )
     if (!letter) {
       res.status(502).json({ error: 'Wivoza couldn’t rewrite the note. It is unchanged; please try again.' })

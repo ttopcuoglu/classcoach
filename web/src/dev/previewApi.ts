@@ -2356,7 +2356,7 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       const tone = typeof body.tone === 'string' ? body.tone : (l.tone ?? null)
       const strengths = format === 'narrative' && l.format !== 'narrative' ? [l.strengths.join(' I also noticed that ')] : l.strengths
       const improvements = format === 'narrative' && l.format !== 'narrative' ? [l.improvements.join(' ')] : l.improvements
-      w.letter = { ...l, strengths, improvements, format, tone, closing: typeof body.tone === 'string' ? `${l.closing} (Rewritten: ${body.tone})` : l.closing }
+      w.letter = { ...l, strengths, improvements, format, tone, closing: typeof body.tone === 'string' || body.shorter ? `${l.closing} (Rewritten: ${[body.tone, body.shorter ? 'shorter' : null].filter(Boolean).join(', ')})` : l.closing }
     }
     if (one[2] === 'send') {
       w.status = 'sent'

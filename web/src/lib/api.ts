@@ -3703,7 +3703,7 @@ export function setLeaderAttemptSaved(id: string, saved: boolean): Promise<Leade
 
 export type WalkthroughStatus = 'generating' | 'draft' | 'failed' | 'sent'
 export type WalkthroughFormat = 'list' | 'narrative' | 'glow'
-export type WalkthroughTone = 'standard' | 'warmer' | 'friendlier' | 'firmer' | 'formal' | 'coaching' | 'supportive' | 'celebratory' | 'shorter'
+export type WalkthroughTone = 'standard' | 'firmer' | 'formal' | 'coaching' | 'supportive' | 'celebratory' | 'shorter'
 export type WalkthroughLetter = {
   version: 1
   generatedAt: string
@@ -3760,7 +3760,7 @@ export function regenerateWalkthrough(id: string): Promise<Walkthrough> {
   return request(`/api/walkthroughs/${id}/generate`, { method: 'POST' })
 }
 /** The whole letter rewritten in a tone, or as bullet points or narrative paragraphs. */
-export function restyleWalkthrough(id: string, style: { tone?: WalkthroughTone; format?: WalkthroughFormat }, letter: WalkthroughLetterEdit): Promise<Walkthrough> {
+export function restyleWalkthrough(id: string, style: { tone?: WalkthroughTone; format?: WalkthroughFormat; shorter?: boolean }, letter: WalkthroughLetterEdit): Promise<Walkthrough> {
   return request(`/api/walkthroughs/${id}/restyle`, { method: 'POST', body: JSON.stringify({ ...style, letter }) })
 }
 /** "Ask Wivoza": a change in the supervisor's own words, applied to the letter as it is on screen. */

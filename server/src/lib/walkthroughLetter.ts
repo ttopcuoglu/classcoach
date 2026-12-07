@@ -34,14 +34,6 @@ export const LETTER_TONES = {
     label: 'Standard',
     rule: 'Standard: Wivoza\'s usual voice. Warm, specific, professional and encouraging, never gushing; the next step framed as something small and concrete to try, never as a failing. Undo any earlier tone.',
   },
-  warmer: {
-    label: 'Warmer',
-    rule: 'Warmer: more appreciation and encouragement, more personal ("I loved seeing..."), while staying professional and specific. Keep the next step, framed as something you are excited to see.',
-  },
-  friendlier: {
-    label: 'Friendlier',
-    rule: 'Friendlier: casual and conversational, like a note from a colleague who enjoys working with them. Everyday words and contractions, a light touch. Still specific; no slang, at most one exclamation point.',
-  },
   firmer: {
     label: 'Firmer',
     rule: 'Firmer: clear and direct. Less praise padding: strengths stay specific but brief. State the next step plainly as an expectation ("Please...", "I expect to see..."), and say you will look for it on your next visit. Respectful and professional, never harsh, sarcastic or threatening, and never add a concern the notes don\'t support.',
@@ -183,8 +175,12 @@ export function buildWalkthroughRestylePrompt(input: {
   letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>
   format: LetterFormat
   tone: LetterTone | null
+  /// Also cut it by about a third, in whatever tone.
+  shorter?: boolean
   sharedRules: string
 }): string {
+  const shorter = input.shorter || input.tone === 'shorter'
+  const tone = input.tone === 'shorter' ? null : input.tone
   return `You are helping a school leader, ${input.supervisorName}, restyle a walkthrough letter to ${input.teacherFirstName}, a teacher.
 
 ${input.fromObservation ? `What ${input.supervisorName} recorded during the observation` : `What ${input.supervisorName} wrote down during the visit`}:
@@ -196,10 +192,10 @@ The letter as it is now (${input.supervisorName} may have edited it; their edits
 ${letterAsTags(input.letter)}
 
 Rewrite the whole letter in this style:
-${input.tone ? `- Tone. ${LETTER_TONES[input.tone].rule}\n` : ''}- Format. ${formatRule(input.format)}
+${tone ? `- Tone. ${LETTER_TONES[tone].rule}\n` : ''}${shorter ? `- Length. ${LETTER_TONES.shorter.rule}\n` : ''}- Format. ${formatRule(input.format)}
 
 How to rewrite it:
-- Change how it is said, not what it says. Keep every strength and next step the letter has now${input.tone === 'shorter' ? ' (except as the Shorter rule allows)' : ''}, with their facts, and add no new ones. Never invent a moment, a number or a detail.
+- Change how it is said, not what it says. Keep every strength and next step the letter has now${shorter ? ' (except as the Shorter rule allows)' : ''}, with their facts, and add no new ones. Never invent a moment, a number or a detail.
 - Keep the introduction (<summary>) and the conclusion (<closing>) as one paragraph each, and rewrite them in the tone too: every part should sound like it, not only the middle.
 - Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels or level words.
 

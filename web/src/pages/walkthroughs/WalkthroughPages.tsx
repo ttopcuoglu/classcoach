@@ -514,26 +514,40 @@ function DraftEditor({
   )
 }
 
-const TONES: { key: WalkthroughTone; label: string; hint: string }[] = [
-  { key: 'standard', label: 'Standard', hint: 'Wivoza’s usual voice: warm, specific and professional' },
-  { key: 'warmer', label: 'Warmer', hint: 'More appreciation and encouragement' },
-  { key: 'friendlier', label: 'Friendlier', hint: 'Casual, like a note from a colleague' },
-  { key: 'firmer', label: 'Firmer', hint: 'Direct; the next step as a clear expectation' },
-  { key: 'formal', label: 'More formal', hint: 'A professional register, for the file' },
-  { key: 'coaching', label: 'Coaching', hint: 'Reflective questions that lead to the next step' },
-  { key: 'supportive', label: 'Supportive', hint: 'For a new or struggling teacher: one small step and an offer of help' },
-  { key: 'celebratory', label: 'Celebratory', hint: 'For a strong lesson: recognition, and a way to build on it or share it' },
-  { key: 'shorter', label: 'Shorter', hint: 'About a third shorter' },
+type ToneChoice = Exclude<WalkthroughTone, 'shorter'>
+/// Grouped by what the supervisor is trying to do. Length is its own
+/// checkbox, so any tone can also be shorter.
+const TONE_GROUPS: { label: string; tones: { key: ToneChoice; label: string; hint: string }[] }[] = [
+  {
+    label: 'For the teacher',
+    tones: [
+      { key: 'standard', label: 'Standard', hint: 'Wivoza’s usual voice: warm, specific and professional.' },
+      { key: 'coaching', label: 'Coaching', hint: 'Reflective questions that lead the teacher to the next step.' },
+      { key: 'supportive', label: 'Supportive', hint: 'For a new or struggling teacher: one small step and an offer of help.' },
+      { key: 'celebratory', label: 'Celebratory', hint: 'For a strong lesson: recognition, and a way to build on it or share it.' },
+    ],
+  },
+  {
+    label: 'For the record',
+    tones: [
+      { key: 'firmer', label: 'Firmer', hint: 'Direct: the next step as a clear expectation you will look for.' },
+      { key: 'formal', label: 'More formal', hint: 'A professional register, for a document in the file.' },
+    ],
+  },
 ]
-const FORMATS: { key: WalkthroughFormat; label: string }[] = [
-  { key: 'list', label: 'Bullet points' },
-  { key: 'glow', label: 'Glow and Grow' },
-  { key: 'narrative', label: 'Narrative (no bullets)' },
+const ALL_TONES = TONE_GROUPS.flatMap((g) => g.tones)
+const FORMATS: { key: WalkthroughFormat; label: string; hint: string }[] = [
+  { key: 'list', label: 'Bullet points', hint: 'Strengths and next steps as bullet points.' },
+  { key: 'glow', label: 'Glow and Grow', hint: 'Bullet points under “Glow” and “Grow”.' },
+  { key: 'narrative', label: 'Narrative', hint: 'Paragraphs only, no bullet points.' },
 ]
+/// The letter's tone as the menu shows it; a tone no longer offered (Warmer
+/// and Friendlier, removed 2026-12-06) reads as Standard.
+const toneOf = (l: WalkthroughLetter): ToneChoice => ALL_TONES.find((t) => t.key === l.tone)?.key ?? 'standard'
 
-/// Tone and format: the whole letter rewritten in a tone, or as bullet points
-/// or paragraphs. Every fact stays; only how it is said changes. One step of
-/// undo, like Ask Wivoza.
+/// Tone and format: pick a tone, a format and whether to make it shorter,
+/// then one rewrite applies them all. Every fact stays; only how it is said
+/// changes. One step of undo, like Ask Wivoza.
 function StyleBar({
   walkthrough,
   letter,
@@ -545,74 +559,127 @@ function StyleBar({
   current: () => WalkthroughLetterEdit
   onChanged: (w: Walkthrough) => void
 }) {
-  const [busy, setBusy] = useState<string | null>(null)
+  const nowTone = toneOf(letter)
+  const nowFormat = letter.format ?? 'list'
+  const [tone, setTone] = useState<ToneChoice>(nowTone)
+  const [format, setFormat] = useState<WalkthroughFormat>(nowFormat)
+  const [shorter, setShorter] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [before, setBefore] = useState<WalkthroughLetterEdit | null>(null)
-  const format = letter.format ?? 'list'
-  const apply = async (key: string, style: { tone?: WalkthroughTone; format?: WalkthroughFormat }) => {
-    if (busy) return
-    setBusy(key)
+  // A new letter (a rewrite, an undo, Write it again) resets the choices to it.
+  useEffect(() => {
+    setTone(nowTone)
+    setFormat(nowFormat)
+    setShorter(false)
+  }, [nowTone, nowFormat, letter.generatedAt])
+
+  const changed = tone !== nowTone || format !== nowFormat || shorter
+  const hint = ALL_TONES.find((t) => t.key === tone)?.hint
+  const apply = async () => {
+    if (busy || !changed) return
+    setBusy(true)
     setError(null)
     const was = current()
     try {
-      onChanged(await restyleWalkthrough(walkthrough.id, style, was))
+      onChanged(
+        await restyleWalkthrough(
+          walkthrough.id,
+          { ...(tone !== nowTone ? { tone } : {}), ...(format !== nowFormat ? { format } : {}), ...(shorter ? { shorter: true } : {}) },
+          was,
+        ),
+      )
       setBefore(was)
     } catch (e) {
       setError((e as Error).message)
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
-  const chip = (on: boolean) =>
-    `rounded-full border px-3.5 py-1.5 text-sm font-semibold disabled:opacity-50 ${on ? 'border-forest bg-forest text-cream disabled:opacity-100' : 'border-hairline bg-white text-forest hover:border-forest'}`
+  const label = 'text-xs font-semibold uppercase tracking-wide text-ink-soft'
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5" aria-busy={!!busy}>
-      <div>
-        <p className="font-semibold text-forest">Tone and format</p>
-        <p className="text-sm text-ink-soft">Wivoza rewrites the whole note this way and keeps everything it says. Your edits so far are kept.</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-16 text-xs font-semibold uppercase tracking-wide text-ink-soft">Tone</span>
-        {TONES.map((t) => (
-          <button key={t.key} type="button" title={t.hint} disabled={!!busy} className={chip(letter.tone === t.key)} onClick={() => void apply(t.key, { tone: t.key })}>
-            {busy === t.key ? 'Rewriting...' : t.label}
-          </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-16 text-xs font-semibold uppercase tracking-wide text-ink-soft">Format</span>
-        {FORMATS.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            aria-pressed={format === f.key}
-            disabled={!!busy || format === f.key}
-            className={chip(format === f.key)}
-            onClick={() => void apply(f.key, { format: f.key })}
-          >
-            {busy === f.key ? 'Rewriting...' : f.label}
-          </button>
-        ))}
-      </div>
-      {error && <p className="text-sm text-terracotta-600">{error}</p>}
-      {before && !busy && (
+    <section className="flex flex-col gap-4 rounded-2xl border border-hairline bg-white p-5" aria-busy={busy}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div>
-          <button
-            type="button"
-            className={btnSecondary}
-            onClick={async () => {
-              try {
-                onChanged(await saveWalkthroughLetter(walkthrough.id, before))
-                setBefore(null)
-              } catch (e) {
-                setError((e as Error).message)
-              }
-            }}
-          >
-            Undo the rewrite
+          <p className="font-semibold text-forest">Tone and format</p>
+          <p className="text-sm text-ink-soft">Choose how the note should sound and look, then rewrite it. Everything it says is kept, including your edits.</p>
+        </div>
+        <p className="text-xs text-ink-soft">
+          Now: <span className="font-semibold text-ink">{ALL_TONES.find((t) => t.key === nowTone)?.label}</span> ·{' '}
+          <span className="font-semibold text-ink">{FORMATS.find((f) => f.key === nowFormat)?.label}</span>
+        </p>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={label}>Tone</span>
+          <select value={tone} disabled={busy} onChange={(e) => setTone(e.target.value as ToneChoice)} className={input}>
+            {TONE_GROUPS.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.tones.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.label}
+                    {t.key === nowTone ? ' (now)' : ''}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          {hint && <span className="text-xs text-ink-soft">{hint}</span>}
+        </label>
+
+        <div className="flex flex-col gap-1.5">
+          <span className={label} id="format-label">
+            Format
+          </span>
+          <div role="radiogroup" aria-labelledby="format-label" className="inline-flex w-fit overflow-hidden rounded-xl border border-hairline">
+            {FORMATS.map((f, i) => (
+              <button
+                key={f.key}
+                type="button"
+                role="radio"
+                aria-checked={format === f.key}
+                title={f.hint}
+                disabled={busy}
+                onClick={() => setFormat(f.key)}
+                className={`px-3.5 py-2.5 text-sm font-semibold ${i > 0 ? 'border-l border-hairline' : ''} ${format === f.key ? 'bg-forest text-cream' : 'bg-white text-forest hover:bg-cream'}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-ink-soft">{FORMATS.find((f) => f.key === format)?.hint}</span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
+        <label className="inline-flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={shorter} disabled={busy} onChange={(e) => setShorter(e.target.checked)} className="h-4 w-4 accent-forest" />
+          Also make it shorter
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {before && !busy && (
+            <button
+              type="button"
+              className={btnSecondary}
+              onClick={async () => {
+                try {
+                  onChanged(await saveWalkthroughLetter(walkthrough.id, before))
+                  setBefore(null)
+                } catch (e) {
+                  setError((e as Error).message)
+                }
+              }}
+            >
+              Undo the rewrite
+            </button>
+          )}
+          <button type="button" disabled={busy || !changed} className={btnPrimary} onClick={() => void apply()}>
+            {busy ? 'Rewriting...' : 'Rewrite the note'}
           </button>
         </div>
-      )}
+      </div>
+      {error && <p className="text-sm text-terracotta-600">{error}</p>}
     </section>
   )
 }

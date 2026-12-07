@@ -62,9 +62,9 @@ test('a tone or a format rewrites the whole letter and keeps its facts', () => {
 })
 
 test('a narrative letter keeps its format and tone through parsing, edits, rewrites and undo', () => {
-  const l = parseWalkthroughLetter('<summary>S</summary><strength>One paragraph.</strength><improvement>Try.</improvement><closing>C</closing>', undefined, { format: 'narrative', tone: 'warmer' })!
+  const l = parseWalkthroughLetter('<summary>S</summary><strength>One paragraph.</strength><improvement>Try.</improvement><closing>C</closing>', undefined, { format: 'narrative', tone: 'coaching' })!
   assert.equal(l.format, 'narrative')
-  assert.equal(l.tone, 'warmer')
+  assert.equal(l.tone, 'coaching')
   assert.equal(applyLetterEdits(l, { closing: 'D' }).format, 'narrative')
   const undone = applyLetterEdits(l, { format: 'list', tone: null })
   assert.equal(undone.format, 'list')
@@ -92,4 +92,20 @@ test('the new tones and Glow and Grow reach the prompts and survive parsing', ()
   assert.equal(applyLetterEdits(l, { format: 'glow' }).format, 'glow')
   assert.match(buildWalkthroughRevisePrompt({ ...base, letter: l }), /Keep the Glow and Grow layout/)
   assert.match(buildWalkthroughPrompt({ teacherFirstName: 'J', supervisorName: 'D', lessonTitle: null, grade: null, notes: 'n', format: 'glow', sharedRules: '' }), /Glow and Grow/)
+})
+
+test('one rewrite can change the tone, the format and the length together', () => {
+  const letter = { summary: 'S', strengths: ['A'], improvements: ['X'], closing: 'C' }
+  const p = buildWalkthroughRestylePrompt({ teacherFirstName: 'J', supervisorName: 'D', notes: 'n', letter, format: 'glow', tone: 'coaching', shorter: true, sharedRules: '' })
+  assert.match(p, /Tone\. Coaching/)
+  assert.match(p, /Length\. Shorter/)
+  assert.match(p, /Format\. Glow and Grow/)
+  assert.match(p, /except as the Shorter rule allows/)
+  assert.doesNotMatch(buildWalkthroughRestylePrompt({ teacherFirstName: 'J', supervisorName: 'D', notes: 'n', letter, format: 'list', tone: 'firmer', sharedRules: '' }), /Length\./)
+})
+
+test('Warmer and Friendlier were removed: an old letter with one falls back to no tone', () => {
+  const l = parseWalkthroughLetter('<summary>S</summary><strength>A</strength>')!
+  assert.equal(applyLetterEdits(l, { tone: 'warmer' }).tone, null)
+  assert.equal(applyLetterEdits(l, { tone: 'friendlier' }).tone, null)
 })
