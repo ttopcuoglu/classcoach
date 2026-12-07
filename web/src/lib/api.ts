@@ -3702,7 +3702,19 @@ export function setLeaderAttemptSaved(id: string, saved: boolean): Promise<Leade
 // ---- Walkthroughs (routes/walkthroughs.ts) ----
 
 export type WalkthroughStatus = 'generating' | 'draft' | 'failed' | 'sent'
-export type WalkthroughLetter = { version: 1; generatedAt: string; summary: string; strengths: string[]; improvements: string[]; closing: string }
+export type WalkthroughFormat = 'list' | 'narrative'
+export type WalkthroughTone = 'warmer' | 'friendlier' | 'firmer' | 'formal' | 'shorter'
+export type WalkthroughLetter = {
+  version: 1
+  generatedAt: string
+  summary: string
+  strengths: string[]
+  improvements: string[]
+  closing: string
+  /// 'narrative': no bullet points, each item a paragraph. Missing = 'list'.
+  format?: WalkthroughFormat
+  tone?: WalkthroughTone | null
+}
 export type WalkthroughSummary = {
   id: string
   teacherId: string | null
@@ -3724,7 +3736,7 @@ export type Walkthrough = WalkthroughSummary & {
   /// Written from an observation's Walkthrough tab.
   observationId?: string | null
 }
-export type WalkthroughLetterEdit = Partial<Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>>
+export type WalkthroughLetterEdit = Partial<Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing' | 'format' | 'tone'>>
 
 export function getWalkthroughs(): Promise<WalkthroughSummary[]> {
   return request('/api/walkthroughs')
@@ -3746,6 +3758,10 @@ export function saveWalkthroughLetter(id: string, data: WalkthroughLetterEdit): 
 }
 export function regenerateWalkthrough(id: string): Promise<Walkthrough> {
   return request(`/api/walkthroughs/${id}/generate`, { method: 'POST' })
+}
+/** The whole letter rewritten in a tone, or as bullet points or narrative paragraphs. */
+export function restyleWalkthrough(id: string, style: { tone?: WalkthroughTone; format?: WalkthroughFormat }, letter: WalkthroughLetterEdit): Promise<Walkthrough> {
+  return request(`/api/walkthroughs/${id}/restyle`, { method: 'POST', body: JSON.stringify({ ...style, letter }) })
 }
 /** "Ask Wivoza": a change in the supervisor's own words, applied to the letter as it is on screen. */
 export function reviseWalkthrough(id: string, ask: string, letter: WalkthroughLetterEdit): Promise<Walkthrough> {

@@ -14,6 +14,51 @@ export type WalkthroughLetter = {
   strengths: string[]
   improvements: string[]
   closing: string
+  /// 'list' (the default): strengths and next steps as bullet points.
+  /// 'narrative': no bullets; each item is a paragraph (2026-12-06).
+  format?: LetterFormat
+  /// The tone last asked for, if any; shown on the page, never in the letter.
+  tone?: LetterTone | null
+}
+
+// ---- tone and format (2026-12-06) ----
+// The supervisor picks a tone or a format and the whole letter is rewritten
+// in it, keeping every fact. A narrative letter is still stored as parts:
+// one strengths paragraph and one next-step paragraph, so editing, Ask
+// Wivoza and undo work the same way.
+
+export type LetterFormat = 'list' | 'narrative'
+export const LETTER_TONES = {
+  warmer: {
+    label: 'Warmer',
+    rule: 'Warmer: more appreciation and encouragement, more personal ("I loved seeing..."), while staying professional and specific. Keep the next step, framed as something you are excited to see.',
+  },
+  friendlier: {
+    label: 'Friendlier',
+    rule: 'Friendlier: casual and conversational, like a note from a colleague who enjoys working with them. Everyday words and contractions, a light touch. Still specific; no slang, at most one exclamation point.',
+  },
+  firmer: {
+    label: 'Firmer',
+    rule: 'Firmer: clear and direct. Less praise padding: strengths stay specific but brief. State the next step plainly as an expectation ("Please...", "I expect to see..."), and say you will look for it on your next visit. Respectful and professional, never harsh, sarcastic or threatening, and never add a concern the notes don\'t support.',
+  },
+  formal: {
+    label: 'More formal',
+    rule: 'More formal: a professional register, as for a document placed in a file. No contractions, no exclamation points, complete sentences, still written to the teacher ("you").',
+  },
+  shorter: {
+    label: 'Shorter',
+    rule: 'Shorter: cut it by about a third. Fewer words in every part; if there are more than two strengths, drop the weakest. Keep the next step.',
+  },
+} as const
+export type LetterTone = keyof typeof LETTER_TONES
+export const isLetterTone = (v: unknown): v is LetterTone => typeof v === 'string' && Object.hasOwn(LETTER_TONES, v)
+export const isLetterFormat = (v: unknown): v is LetterFormat => v === 'list' || v === 'narrative'
+
+/// How the strengths and next steps are laid out, in the model's tags.
+function formatRule(format: LetterFormat): string {
+  return format === 'narrative'
+    ? 'Narrative, no bullet points: the letter reads as flowing paragraphs. Put ALL the strengths in ONE <strength> tag as a single paragraph (linked with transitions such as "I also noticed"), and the next step (or two) in ONE <improvement> tag as a single paragraph that reads on naturally from the strengths ("One thing I\'d like you to try...").'
+    : 'Bullet points: each strength in its own <strength> tag and each next step in its own <improvement> tag, one or two sentences each.'
 }
 
 export const WALKTHROUGH_NOTES_MAX = 6000
@@ -29,8 +74,13 @@ export function buildWalkthroughPrompt(input: {
   /// From an observation's Walkthrough tab: the notes are the observer's
   /// notes, answers and the draft observation, not a few typed lines.
   fromObservation?: boolean
+  /// Kept from the letter being replaced, so "Write it again" keeps them.
+  format?: LetterFormat
+  tone?: LetterTone | null
   sharedRules: string
 }): string {
+  const narrative = input.format === 'narrative'
+  const style = [narrative ? `- ${formatRule('narrative')}` : null, input.tone ? `- Tone. ${LETTER_TONES[input.tone].rule}` : null].filter(Boolean)
   const lesson = [input.grade ? `grade ${input.grade}` : null, input.lessonTitle ? `"${input.lessonTitle}"` : null].filter(Boolean).join(' ')
   return `You are helping a school leader, ${input.supervisorName}, write up a short walkthrough visit to ${input.teacherFirstName}'s classroom${lesson ? ` (${lesson})` : ''}. The write-up is a letter to the teacher, like a warm, professional email from their leader. ${input.supervisorName} reads and edits it before sending.
 
@@ -49,10 +99,14 @@ How to write it:
 
 Write, in this order:
 <summary>The introduction: one paragraph of 3-4 sentences (90 words at most). Thank the teacher for having you, say what you came in on (the lesson or the part of class you saw), and give your positive overall impression of the visit.</summary>
-<strength>one specific strength (40 words at most)</strength> (2 to 4 of these)
-<improvement>one next step to try (40 words at most)</improvement> (1, or 2 at most)
+${
+    narrative
+      ? '<strength>one paragraph naming 2 to 4 specific strengths (130 words at most)</strength>\n<improvement>one paragraph with the next step to try, or two at most (70 words at most)</improvement>'
+      : '<strength>one specific strength (40 words at most)</strength> (2 to 4 of these)\n<improvement>one next step to try (40 words at most)</improvement> (1, or 2 at most)'
+  }
 <closing>The conclusion: one paragraph of 3-4 sentences (80 words at most). Pull the visit together: what the strengths add up to for students, how the next step builds on them, and a warm, encouraging ending (for example, that you look forward to talking more or to seeing it next time). Don't repeat the strengths word for word.</closing>
 
+${style.length ? `\nStyle ${input.supervisorName} chose:\n${style.join('\n')}\n` : ''}
 Plain text only, no markdown.
 ${input.sharedRules}`
 }
@@ -76,7 +130,7 @@ export function buildWalkthroughRevisePrompt(input: {
   supervisorName: string
   notes: string
   fromObservation?: boolean
-  letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>
+  letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing' | 'format'>
   sharedRules: string
 }): string {
   return `You are helping a school leader, ${input.supervisorName}, edit a walkthrough letter to ${input.teacherFirstName}, a teacher. ${input.supervisorName} will tell you what to change.
@@ -92,11 +146,45 @@ ${letterAsTags(input.letter)}
 How to edit it:
 - Make the change ${input.supervisorName} asks for, and only that. Keep every other part word for word.
 - Facts come from the notes above or from what ${input.supervisorName} tells you they saw. Never invent a moment, a number or a detail.
-- Keep the letter's shape: an introduction paragraph (<summary>), strengths (at most 6), things to try (at most 2), a conclusion paragraph (<closing>). If asked to remove all things to try, leave none.
+- Keep the letter's shape: an introduction paragraph (<summary>), strengths (at most 6), things to try (at most 2), a conclusion paragraph (<closing>). If asked to remove all things to try, leave none.${input.letter.format === 'narrative' ? `\n- The letter is written as paragraphs, with no bullet points; keep it that way unless asked otherwise. ${formatRule('narrative')}` : ''}
 - Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels.
 - If the request isn't about this letter, return the letter unchanged.
 
 Return the whole letter in the same tags, in the same order. Plain text only, no markdown.
+${input.sharedRules}`
+}
+
+/// The whole letter rewritten in a tone or a format the supervisor picked:
+/// how it is said changes, what it says doesn't.
+export function buildWalkthroughRestylePrompt(input: {
+  teacherFirstName: string
+  supervisorName: string
+  notes: string
+  fromObservation?: boolean
+  letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>
+  format: LetterFormat
+  tone: LetterTone | null
+  sharedRules: string
+}): string {
+  return `You are helping a school leader, ${input.supervisorName}, restyle a walkthrough letter to ${input.teacherFirstName}, a teacher.
+
+${input.fromObservation ? `What ${input.supervisorName} recorded during the observation` : `What ${input.supervisorName} wrote down during the visit`}:
+"""
+${input.notes}
+"""
+
+The letter as it is now (${input.supervisorName} may have edited it; their edits count):
+${letterAsTags(input.letter)}
+
+Rewrite the whole letter in this style:
+${input.tone ? `- Tone. ${LETTER_TONES[input.tone].rule}\n` : ''}- Format. ${formatRule(input.format)}
+
+How to rewrite it:
+- Change how it is said, not what it says. Keep every strength and next step the letter has now${input.tone === 'shorter' ? ' (except as the Shorter rule allows)' : ''}, with their facts, and add no new ones. Never invent a moment, a number or a detail.
+- Keep the introduction (<summary>) and the conclusion (<closing>) as one paragraph each.
+- Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels or level words.
+
+Return the whole letter in the same tags, in this order: <summary>, the <strength> tags, the <improvement> tags, <closing>. Plain text only, no markdown.
 ${input.sharedRules}`
 }
 
@@ -106,7 +194,11 @@ function clean(text: string | null | undefined, max = LETTER_PART_MAX): string {
 }
 
 /// Fail closed: a letter needs a summary and at least one strength.
-export function parseWalkthroughLetter(text: string, caps = { strengths: 4, improvements: 2 }): WalkthroughLetter | null {
+export function parseWalkthroughLetter(
+  text: string,
+  caps = { strengths: 4, improvements: 2 },
+  style: { format?: LetterFormat; tone?: LetterTone | null } = {},
+): WalkthroughLetter | null {
   const all = (tag: string) => [...text.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => clean(m[1])).filter(Boolean)
   const summary = clean(extractTag(text, 'summary'))
   const strengths = all('strength').slice(0, caps.strengths)
@@ -118,6 +210,8 @@ export function parseWalkthroughLetter(text: string, caps = { strengths: 4, impr
     strengths,
     improvements: all('improvement').slice(0, caps.improvements),
     closing: clean(extractTag(text, 'closing')),
+    ...(style.format === 'narrative' ? { format: 'narrative' as const } : {}),
+    ...(style.tone ? { tone: style.tone } : {}),
   }
 }
 
@@ -133,6 +227,9 @@ export function applyLetterEdits(letter: WalkthroughLetter, body: Record<string,
     strengths: list(body.strengths, letter.strengths, 6),
     improvements: list(body.improvements, letter.improvements, 3),
     closing: str(body.closing, letter.closing),
+    // Undo puts back the format and tone the letter had before.
+    ...('format' in body ? { format: isLetterFormat(body.format) ? body.format : ('list' as const) } : {}),
+    ...('tone' in body ? { tone: isLetterTone(body.tone) ? body.tone : null } : {}),
   }
 }
 

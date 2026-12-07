@@ -23,7 +23,8 @@ export function WalkthroughLetterView({ walkthrough, letter }: { walkthrough: Wa
       <div className="flex flex-col gap-5 px-6 py-6 text-[15px] leading-relaxed text-ink sm:px-8">
         <p>Dear {walkthrough.greetingName},</p>
         <p>{letter.summary}</p>
-        {letter.strengths.length > 0 && (
+        {letter.format === 'narrative' && [...letter.strengths, ...letter.improvements].map((s, i) => <p key={i}>{s}</p>)}
+        {letter.format !== 'narrative' && letter.strengths.length > 0 && (
           <div>
             <p className="font-semibold text-forest">What stood out</p>
             <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5">
@@ -33,7 +34,7 @@ export function WalkthroughLetterView({ walkthrough, letter }: { walkthrough: Wa
             </ul>
           </div>
         )}
-        {letter.improvements.length > 0 && (
+        {letter.format !== 'narrative' && letter.improvements.length > 0 && (
           <div>
             <p className="font-semibold text-forest">{improvementsTitle(letter.improvements.length)}</p>
             <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5">
@@ -59,14 +60,20 @@ const improvementsTitle = (n: number) => (n === 1 ? 'One thing to try' : 'Two th
 
 /// The whole letter, "Dear ..." to the signature, as plain text and as simple
 /// HTML (so Word, Google Docs and email keep the headings and bullets).
-export function letterForCopy(w: Pick<Walkthrough, 'greetingName' | 'supervisorName'>, l: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'>) {
+export function letterForCopy(w: Pick<Walkthrough, 'greetingName' | 'supervisorName'>, l: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing' | 'format'>) {
   const strengths = l.strengths.filter((s) => s.trim())
   const improvements = l.improvements.filter((s) => s.trim())
+  // Narrative: no headings, no bullets, every part a paragraph.
+  const narrative = l.format === 'narrative'
   const text = [
     `Dear ${w.greetingName},`,
     l.summary,
-    strengths.length ? `What stood out\n${strengths.map((s) => `• ${s}`).join('\n')}` : '',
-    improvements.length ? `${improvementsTitle(improvements.length)}\n${improvements.map((s) => `• ${s}`).join('\n')}` : '',
+    ...(narrative
+      ? [...strengths, ...improvements]
+      : [
+          strengths.length ? `What stood out\n${strengths.map((s) => `• ${s}`).join('\n')}` : '',
+          improvements.length ? `${improvementsTitle(improvements.length)}\n${improvements.map((s) => `• ${s}`).join('\n')}` : '',
+        ]),
     l.closing,
     `Best,\n${w.supervisorName}`,
   ]
@@ -77,8 +84,9 @@ export function letterForCopy(w: Pick<Walkthrough, 'greetingName' | 'supervisorN
   const html = [
     `<p>Dear ${esc(w.greetingName)},</p>`,
     `<p>${esc(l.summary)}</p>`,
-    list('What stood out', strengths),
-    list(improvementsTitle(improvements.length), improvements),
+    ...(narrative
+      ? [...strengths, ...improvements].map((s) => `<p>${esc(s)}</p>`)
+      : [list('What stood out', strengths), list(improvementsTitle(improvements.length), improvements)]),
     l.closing.trim() ? `<p>${esc(l.closing)}</p>` : '',
     `<p>Best,<br>${esc(w.supervisorName)}</p>`,
   ].join('')
@@ -117,7 +125,7 @@ async function copyLetter(copy: { text: string; html: string }) {
   if (!ok) throw new Error('copy refused')
 }
 
-export function CopyLetterButton({ walkthrough, letter }: { walkthrough: Walkthrough; letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'> }) {
+export function CopyLetterButton({ walkthrough, letter }: { walkthrough: Walkthrough; letter: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing' | 'format'> }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   return (
     <button
@@ -140,7 +148,7 @@ export function CopyLetterButton({ walkthrough, letter }: { walkthrough: Walkthr
   )
 }
 
-export function LetterHeader({ walkthrough, letter }: { walkthrough: Walkthrough; letter?: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing'> }) {
+export function LetterHeader({ walkthrough, letter }: { walkthrough: Walkthrough; letter?: Pick<WalkthroughLetter, 'summary' | 'strengths' | 'improvements' | 'closing' | 'format'> }) {
   return (
     <div className="flex items-start justify-between gap-3 border-b border-hairline bg-cream/50 px-6 py-4 text-sm sm:px-8">
       <div>

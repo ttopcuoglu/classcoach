@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyLetterEdits, buildWalkthroughPrompt, buildWalkthroughRevisePrompt, firstName, letterAsTags, parseWalkthroughLetter } from './walkthroughLetter.ts'
+import { applyLetterEdits, buildWalkthroughPrompt, buildWalkthroughRestylePrompt, buildWalkthroughRevisePrompt, firstName, letterAsTags, parseWalkthroughLetter } from './walkthroughLetter.ts'
 import { LEAN_POSITIVE_RULE } from './rubricLens.ts'
 
 test('a letter needs a summary and a strength; improvements are capped at two', () => {
@@ -46,4 +46,35 @@ test('a change request: the letter goes in as tags and comes back the same shape
   assert.match(p, /only that\. Keep every other part word for word/)
   const six = '<summary>S</summary>' + '<strength>A</strength>'.repeat(7)
   assert.equal(parseWalkthroughLetter(six, { strengths: 6, improvements: 2 })!.strengths.length, 6)
+})
+
+test('a tone or a format rewrites the whole letter and keeps its facts', () => {
+  const letter = { summary: 'S', strengths: ['A', 'B'], improvements: ['X'], closing: 'C' }
+  const base = { teacherFirstName: 'Jonh', supervisorName: 'Dana', notes: 'n', letter, sharedRules: '' }
+  const firm = buildWalkthroughRestylePrompt({ ...base, format: 'list', tone: 'firmer' })
+  assert.match(firm, /Firmer: clear and direct/)
+  assert.match(firm, /never harsh/)
+  assert.match(firm, /add no new ones/)
+  assert.match(firm, /<strength>A<\/strength>/)
+  const story = buildWalkthroughRestylePrompt({ ...base, format: 'narrative', tone: null })
+  assert.match(story, /no bullet points/)
+  assert.doesNotMatch(story, /Tone\./)
+})
+
+test('a narrative letter keeps its format and tone through parsing, edits, rewrites and undo', () => {
+  const l = parseWalkthroughLetter('<summary>S</summary><strength>One paragraph.</strength><improvement>Try.</improvement><closing>C</closing>', undefined, { format: 'narrative', tone: 'warmer' })!
+  assert.equal(l.format, 'narrative')
+  assert.equal(l.tone, 'warmer')
+  assert.equal(applyLetterEdits(l, { closing: 'D' }).format, 'narrative')
+  const undone = applyLetterEdits(l, { format: 'list', tone: null })
+  assert.equal(undone.format, 'list')
+  assert.equal(undone.tone, null)
+  assert.equal(applyLetterEdits(l, { tone: 'rude' }).tone, null)
+  const again = buildWalkthroughPrompt({ teacherFirstName: 'J', supervisorName: 'D', lessonTitle: null, grade: null, notes: 'n', format: 'narrative', tone: 'formal', sharedRules: '' })
+  assert.match(again, /one paragraph naming 2 to 4 specific strengths/)
+  assert.match(again, /More formal/)
+  const plain = buildWalkthroughPrompt({ teacherFirstName: 'J', supervisorName: 'D', lessonTitle: null, grade: null, notes: 'n', sharedRules: '' })
+  assert.doesNotMatch(plain, /Style D chose/)
+  const revise = buildWalkthroughRevisePrompt({ teacherFirstName: 'J', supervisorName: 'D', notes: 'n', letter: l, sharedRules: '' })
+  assert.match(revise, /keep it that way unless asked otherwise/)
 })

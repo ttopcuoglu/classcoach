@@ -21,6 +21,9 @@ import {
   firstName,
   observationAsNotes,
   parseWalkthroughLetter,
+  buildWalkthroughRestylePrompt,
+  isLetterFormat,
+  isLetterTone,
   WALKTHROUGH_NOTES_MAX,
   WALKTHROUGH_NOTES_MIN,
   WALKTHROUGH_REQUEST_MAX,
@@ -310,7 +313,7 @@ walkthroughsRouter.post('/:id/revise', async (req, res) => {
       system,
       messages: [{ role: 'user', content: maskStudentNames([ask]).texts[0] }],
     })
-    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), { strengths: 6, improvements: 2 })
+    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), { strengths: 6, improvements: 2 }, current)
     if (!letter) {
       res.status(502).json({ error: 'Wivoza couldn’t make that change. Your note is unchanged; try saying it another way.' })
       return
@@ -324,6 +327,65 @@ walkthroughsRouter.post('/:id/revise', async (req, res) => {
   } catch (error) {
     const failure = classifyModelError(error, 'Could not change the note')
     logModelFailure('[walkthroughs] revise failed:', failure, error)
+    res.status(502).json({ error: `${failure.message} Your note is unchanged.` })
+  }
+})
+
+// A tone ("Firmer", "Warmer"...) or a format (bullet points or narrative
+// paragraphs) the supervisor picked: the whole letter rewritten in it, every
+// fact kept. Like Ask Wivoza, it works on the letter as it is on screen.
+walkthroughsRouter.post('/:id/restyle', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const w = await mine(String(req.params.id), me.id)
+  const stored = w?.letter as WalkthroughLetter | null
+  if (!w || !stored || w.status !== 'draft') {
+    res.status(w ? 400 : 404).json({ error: w ? 'Only a draft can be changed.' : 'Walkthrough note not found.' })
+    return
+  }
+  const tone = isLetterTone(req.body?.tone) ? req.body.tone : null
+  const current = req.body?.letter && typeof req.body.letter === 'object' ? applyLetterEdits(stored, req.body.letter) : stored
+  const format = isLetterFormat(req.body?.format) ? req.body.format : (current.format ?? 'list')
+  if (!tone && format === (current.format ?? 'list')) {
+    res.status(400).json({ error: 'Choose a tone or a format.' })
+    return
+  }
+  const denied = await checkAndLogUsage(me.id, 'walkthrough')
+  if (denied) {
+    res.status(429).json({ error: denied })
+    return
+  }
+  try {
+    const system = buildWalkthroughRestylePrompt({
+      teacherFirstName: firstName(w.teacherName),
+      supervisorName: nameOf(w.supervisor),
+      notes: w.notes,
+      fromObservation: !!w.observationId,
+      letter: current,
+      format,
+      tone,
+      sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}`,
+    })
+    const resp = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 2000, system, messages: [{ role: 'user', content: 'Rewrite the letter now.' }] })
+    const letter = parseWalkthroughLetter(
+      resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'),
+      { strengths: 6, improvements: 2 },
+      // A format change alone keeps the tone picked before.
+      { format, tone: tone ?? current.tone ?? null },
+    )
+    if (!letter) {
+      res.status(502).json({ error: 'Wivoza couldn’t rewrite the note. It is unchanged; please try again.' })
+      return
+    }
+    const saved = await prisma.walkthrough.updateMany({ where: { id: w.id, status: 'draft' }, data: { letter } })
+    if (saved.count === 0) {
+      res.status(400).json({ error: 'Only a draft can be changed.' })
+      return
+    }
+    res.json(out((await mine(w.id, me.id))!))
+  } catch (error) {
+    const failure = classifyModelError(error, 'Could not rewrite the note')
+    logModelFailure('[walkthroughs] restyle failed:', failure, error)
     res.status(502).json({ error: `${failure.message} Your note is unchanged.` })
   }
 })
@@ -384,6 +446,9 @@ export async function writeLetter(id: string): Promise<void> {
     await fail(denied)
     return
   }
+  // Written again, it keeps the tone and format the supervisor chose.
+  const before = w.letter as WalkthroughLetter | null
+  const style = { format: before?.format === 'narrative' ? ('narrative' as const) : undefined, tone: isLetterTone(before?.tone) ? before.tone : null }
   try {
     const system = buildWalkthroughPrompt({
       teacherFirstName: firstName(w.teacherName),
@@ -392,10 +457,11 @@ export async function writeLetter(id: string): Promise<void> {
       grade: w.gradeLevel,
       notes: w.notes,
       fromObservation: !!w.observationId,
+      ...style,
       sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}`,
     })
     const resp = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 1500, system, messages: [{ role: 'user', content: 'Write the letter now.' }] })
-    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'))
+    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), undefined, style)
     if (!letter) {
       await fail('Could not write the note. Please try again.')
       return

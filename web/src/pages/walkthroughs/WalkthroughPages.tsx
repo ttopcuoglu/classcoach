@@ -9,6 +9,7 @@ import {
   getObservationWalkthrough,
   getWalkthroughs,
   regenerateWalkthrough,
+  restyleWalkthrough,
   reviseWalkthrough,
   saveWalkthroughLetter,
   sendWalkthrough,
@@ -17,6 +18,8 @@ import {
   type Walkthrough,
   type WalkthroughLetter,
   type WalkthroughLetterEdit,
+  type WalkthroughFormat,
+  type WalkthroughTone,
   type WalkthroughStatus,
   type WalkthroughSummary,
 } from '../../lib/api'
@@ -392,6 +395,13 @@ function DraftEditor({
   }
   const edit = (patch: WalkthroughLetterEdit) => setLetter((l) => ({ ...l, ...patch }))
   const save = (patch: WalkthroughLetterEdit) => void saveWalkthroughLetter(walkthrough.id, patch).catch((e: Error) => setError(e.message))
+  /// The letter as it is on screen, with its format and tone, so an undo
+  /// puts all of it back.
+  const snapshot = (): WalkthroughLetterEdit => {
+    const { summary, strengths, improvements, closing, format, tone } = letterRef.current
+    return { summary, strengths, improvements, closing, format: format ?? 'list', tone: tone ?? null }
+  }
+  const narrative = letter.format === 'narrative'
   const saveAll = () => {
     const { summary, strengths, improvements, closing } = letterRef.current
     return saveWalkthroughLetter(walkthrough.id, { summary, strengths, improvements, closing })
@@ -416,24 +426,28 @@ function DraftEditor({
         </section>
       )}
 
+      <StyleBar walkthrough={walkthrough} letter={letter} current={snapshot} onChanged={onChanged} />
+
       <article className="overflow-hidden rounded-2xl border border-hairline bg-white">
         <LetterHeader walkthrough={walkthrough} letter={letter} />
         <div className="flex flex-col gap-5 px-6 py-6 text-[15px] text-ink sm:px-8">
           <p>Dear {walkthrough.greetingName},</p>
           <Grow value={letter.summary} label="Introduction" onChange={(summary) => edit({ summary })} onBlur={() => save({ summary: letterRef.current.summary })} />
           <ListPart
-            title="What stood out"
+            title={narrative ? 'Strengths paragraph' : 'What stood out'}
+            narrative={narrative}
             items={letter.strengths}
             max={6}
-            addLabel="Add a strength"
+            addLabel={narrative ? 'Add a paragraph about strengths' : 'Add a strength'}
             onChange={(strengths) => edit({ strengths })}
             onSave={(strengths) => save({ strengths })}
           />
           <ListPart
-            title={letter.improvements.length > 1 ? 'Two things to try' : 'One thing to try'}
+            title={narrative ? 'Next step paragraph' : letter.improvements.length > 1 ? 'Two things to try' : 'One thing to try'}
+            narrative={narrative}
             items={letter.improvements}
             max={2}
-            addLabel="Add a next step"
+            addLabel={narrative ? 'Add a next-step paragraph' : 'Add a next step'}
             onChange={(improvements) => edit({ improvements })}
             onSave={(improvements) => save({ improvements })}
           />
@@ -446,14 +460,7 @@ function DraftEditor({
         </div>
       </article>
 
-      <AskWivoza
-        walkthrough={walkthrough}
-        current={() => {
-          const { summary, strengths, improvements, closing } = letterRef.current
-          return { summary, strengths, improvements, closing }
-        }}
-        onChanged={onChanged}
-      />
+      <AskWivoza walkthrough={walkthrough} current={snapshot} onChanged={onChanged} />
 
       <NotesBox
         walkthrough={walkthrough}
@@ -504,6 +511,104 @@ function DraftEditor({
         </button>
       </div>
     </div>
+  )
+}
+
+const TONES: { key: WalkthroughTone; label: string; hint: string }[] = [
+  { key: 'warmer', label: 'Warmer', hint: 'More appreciation and encouragement' },
+  { key: 'friendlier', label: 'Friendlier', hint: 'Casual, like a note from a colleague' },
+  { key: 'firmer', label: 'Firmer', hint: 'Direct; the next step as a clear expectation' },
+  { key: 'formal', label: 'More formal', hint: 'A professional register, for the file' },
+  { key: 'shorter', label: 'Shorter', hint: 'About a third shorter' },
+]
+const FORMATS: { key: WalkthroughFormat; label: string }[] = [
+  { key: 'list', label: 'Bullet points' },
+  { key: 'narrative', label: 'Narrative (no bullets)' },
+]
+
+/// Tone and format: the whole letter rewritten in a tone, or as bullet points
+/// or paragraphs. Every fact stays; only how it is said changes. One step of
+/// undo, like Ask Wivoza.
+function StyleBar({
+  walkthrough,
+  letter,
+  current,
+  onChanged,
+}: {
+  walkthrough: Walkthrough
+  letter: WalkthroughLetter
+  current: () => WalkthroughLetterEdit
+  onChanged: (w: Walkthrough) => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [before, setBefore] = useState<WalkthroughLetterEdit | null>(null)
+  const format = letter.format ?? 'list'
+  const apply = async (key: string, style: { tone?: WalkthroughTone; format?: WalkthroughFormat }) => {
+    if (busy) return
+    setBusy(key)
+    setError(null)
+    const was = current()
+    try {
+      onChanged(await restyleWalkthrough(walkthrough.id, style, was))
+      setBefore(was)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const chip = (on: boolean) =>
+    `rounded-full border px-3.5 py-1.5 text-sm font-semibold disabled:opacity-50 ${on ? 'border-forest bg-forest text-cream disabled:opacity-100' : 'border-hairline bg-white text-forest hover:border-forest'}`
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5" aria-busy={!!busy}>
+      <div>
+        <p className="font-semibold text-forest">Tone and format</p>
+        <p className="text-sm text-ink-soft">Wivoza rewrites the whole note this way and keeps everything it says. Your edits so far are kept.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-16 text-xs font-semibold uppercase tracking-wide text-ink-soft">Tone</span>
+        {TONES.map((t) => (
+          <button key={t.key} type="button" title={t.hint} disabled={!!busy} className={chip(letter.tone === t.key)} onClick={() => void apply(t.key, { tone: t.key })}>
+            {busy === t.key ? 'Rewriting...' : t.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-16 text-xs font-semibold uppercase tracking-wide text-ink-soft">Format</span>
+        {FORMATS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            aria-pressed={format === f.key}
+            disabled={!!busy || format === f.key}
+            className={chip(format === f.key)}
+            onClick={() => void apply(f.key, { format: f.key })}
+          >
+            {busy === f.key ? 'Rewriting...' : f.label}
+          </button>
+        ))}
+      </div>
+      {error && <p className="text-sm text-terracotta-600">{error}</p>}
+      {before && !busy && (
+        <div>
+          <button
+            type="button"
+            className={btnSecondary}
+            onClick={async () => {
+              try {
+                onChanged(await saveWalkthroughLetter(walkthrough.id, before))
+                setBefore(null)
+              } catch (e) {
+                setError((e as Error).message)
+              }
+            }}
+          >
+            Undo the rewrite
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -598,6 +703,7 @@ function Grow({ value, label, onChange, onBlur }: { value: string; label: string
 
 function ListPart({
   title,
+  narrative,
   items,
   max,
   addLabel,
@@ -605,6 +711,8 @@ function ListPart({
   onSave,
 }: {
   title: string
+  /// Paragraphs: no heading and no bullets, as the teacher will see it.
+  narrative?: boolean
   items: string[]
   max: number
   addLabel: string
@@ -615,11 +723,11 @@ function ListPart({
   latest.current = items
   return (
     <div>
-      <p className="font-semibold text-forest">{title}</p>
-      <div className="mt-2 flex flex-col gap-2">
+      {!narrative && <p className="font-semibold text-forest">{title}</p>}
+      <div className={`flex flex-col gap-2 ${narrative ? '' : 'mt-2'}`}>
         {items.map((s, i) => (
           <div key={i} className="flex items-start gap-2">
-            <span className="mt-2.5 text-forest">•</span>
+            {!narrative && <span className="mt-2.5 text-forest">•</span>}
             <div className="flex-1">
               <Grow value={s} label={`${title} ${i + 1}`} onChange={(v) => onChange(items.map((x, j) => (j === i ? v : x)))} onBlur={() => onSave(latest.current.filter((x) => x.trim()))} />
             </div>

@@ -2330,7 +2330,7 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       previewWalkthroughs.unshift(w)
       return w
     }
-    const one = route.match(/^\/api\/walkthroughs\/([\w-]+)(?:\/(letter|generate|send|revise))?$/)
+    const one = route.match(/^\/api\/walkthroughs\/([\w-]+)(?:\/(letter|generate|send|revise|restyle))?$/)
     const w = one ? previewWalkthroughs.find((x) => x.id === one[1]) : undefined
     if (!one || !w) return null
     if (!one[2] && method === 'DELETE') {
@@ -2348,6 +2348,16 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       const l = { ...w.letter, ...((body.letter as object) ?? {}) }
       w.letter = { ...l, summary: `${l.summary.split('. ')[0]}.`, closing: `${l.closing} (Changed as asked: ${String(body.request ?? '').slice(0, 60)})` }
     }
+    // Tone and format in the preview: narrative joins the parts into
+    // paragraphs; a tone is marked on the closing.
+    if (one[2] === 'restyle' && w.letter) {
+      const l = { ...w.letter, ...((body.letter as object) ?? {}) }
+      const format = body.format === 'narrative' || body.format === 'list' ? body.format : (l.format ?? 'list')
+      const tone = typeof body.tone === 'string' ? body.tone : (l.tone ?? null)
+      const strengths = format === 'narrative' && l.format !== 'narrative' ? [l.strengths.join(' I also noticed that ')] : l.strengths
+      const improvements = format === 'narrative' && l.format !== 'narrative' ? [l.improvements.join(' ')] : l.improvements
+      w.letter = { ...l, strengths, improvements, format, tone, closing: typeof body.tone === 'string' ? `${l.closing} (Rewritten: ${body.tone})` : l.closing }
+    }
     if (one[2] === 'send') {
       w.status = 'sent'
       w.sentAt = new Date().toISOString()
@@ -2356,7 +2366,8 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       w.status = 'draft'
       w.letter = previewWalkthroughLetter()
     }
-    return w
+    // A copy, as the real server sends: the page sees every change.
+    return { ...w }
   }
   if (path.startsWith('/api/plan-reviews')) {
     const route = path.split('?')[0]
@@ -3243,7 +3254,7 @@ type PreviewWalkthrough = {
   notes: string
   status: string
   failureReason: string | null
-  letter: { version: 1; generatedAt: string; summary: string; strengths: string[]; improvements: string[]; closing: string } | null
+  letter: { version: 1; generatedAt: string; summary: string; strengths: string[]; improvements: string[]; closing: string; format?: string; tone?: string | null } | null
   sentAt: string | null
   createdAt: string
   since: number
