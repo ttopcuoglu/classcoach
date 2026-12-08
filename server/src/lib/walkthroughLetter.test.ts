@@ -109,3 +109,49 @@ test('Warmer and Friendlier were removed: an old letter with one falls back to n
   assert.equal(applyLetterEdits(l, { tone: 'warmer' }).tone, null)
   assert.equal(applyLetterEdits(l, { tone: 'friendlier' }).tone, null)
 })
+
+test('openings and endings: the least recently used, never the last one again', async () => {
+  const { pickMoves, leastRecent, firstSentence, lastSentence } = await import('./walkthroughLetter.ts')
+  assert.equal(leastRecent(['a', 'b', 'c'], []), 'a')
+  assert.equal(leastRecent(['a', 'b', 'c'], ['a', 'b']), 'c')
+  assert.equal(leastRecent(['a', 'b', 'c'], ['c', 'a', 'b']), 'b')
+  const m = pickMoves([
+    { summary: 'Thanks for having me in for ratios. More text.', closing: 'It adds up. Happy to help.', opening: 'lesson', ending: 'help' },
+    { summary: 'When I walked in, they were working!', closing: 'Thanks again.', opening: 'moment', ending: 'thanks' },
+    null,
+    { summary: 'Old letter.', closing: 'Bye.' },
+  ])
+  assert.equal(m.opening, 'standout')
+  assert.equal(m.ending, 'nextVisit')
+  assert.deepEqual(m.recentOpenings, ['Thanks for having me in for ratios.', 'When I walked in, they were working!', 'Old letter.'])
+  assert.deepEqual(m.recentEndings, ['Happy to help.', 'Thanks again.', 'Bye.'])
+  assert.equal(firstSentence('Ms. Rivera’s class. Next'), 'Ms. Rivera’s class.')
+  assert.equal(lastSentence('One. Two!'), 'Two!')
+})
+
+test('the prompt: short frame, the picked opening, recent openings to avoid, plain language', () => {
+  const p = buildWalkthroughPrompt({
+    teacherFirstName: 'J', supervisorName: 'Dana', lessonTitle: null, grade: null, notes: 'n',
+    opening: 'students', ending: 'talk', recentOpenings: ['Thanks for having me in.'], recentEndings: ['Happy to help.'], sharedRules: '',
+  })
+  assert.match(p, /2-3 sentences \(60 words at most\)/)
+  assert.match(p, /Start with the students/)
+  assert.match(p, /End with an invitation to talk/)
+  assert.match(p, /- "Thanks for having me in\."/)
+  assert.match(p, /a testament to/)
+  // Formal and supportive letters keep the fuller frame.
+  assert.match(buildWalkthroughPrompt({ teacherFirstName: 'J', supervisorName: 'D', lessonTitle: null, grade: null, notes: 'n', tone: 'supportive', sharedRules: '' }), /3-4 sentences \(90 words/)
+  const l = parseWalkthroughLetter('<summary>S</summary><strength>A</strength>', undefined, { opening: 'moment', ending: 'help' })!
+  assert.equal(l.opening, 'moment')
+  assert.equal(applyLetterEdits(l, { closing: 'C' }).ending, 'help')
+})
+
+test('an introduction and conclusion written without their tags are still read', () => {
+  const l = parseWalkthroughLetter('Intro line one.\n\n<strength>A</strength>\n<improvement>X</improvement>\n\nThe end.')!
+  assert.equal(l.summary, 'Intro line one.')
+  assert.equal(l.closing, 'The end.')
+  assert.deepEqual(l.improvements, ['X'])
+  // Tagged ones still win, and a reply with no strengths still fails.
+  assert.equal(parseWalkthroughLetter('junk <summary>S</summary><strength>A</strength>')!.summary, 'S')
+  assert.equal(parseWalkthroughLetter('Just an intro.'), null)
+})

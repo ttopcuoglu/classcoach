@@ -6,6 +6,7 @@
 // sent, under "From my supervisor".
 
 import { Router } from 'express'
+import { Prisma } from '../generated/prisma/client.ts'
 import { anthropic, CLAUDE_MODEL } from '../lib/anthropic.ts'
 import { INSTRUCTION_PRIORITY_NOTICE, PRIVACY_NOTICE } from '../lib/coachPersona.ts'
 import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
@@ -21,6 +22,7 @@ import {
   firstName,
   observationAsNotes,
   parseWalkthroughLetter,
+  pickMoves,
   buildWalkthroughRestylePrompt,
   isLetterFormat,
   isLetterTone,
@@ -374,7 +376,8 @@ walkthroughsRouter.post('/:id/restyle', async (req, res) => {
       { strengths: 6, improvements: 2 },
       // A format or length change alone keeps the tone picked before;
       // "shorter" is a length, never the letter's tone.
-      { format, tone: tone && tone !== 'shorter' ? tone : current.tone === 'shorter' ? null : (current.tone ?? null) },
+      // The opening and ending it was asked for stay with it.
+      { format, tone: tone && tone !== 'shorter' ? tone : current.tone === 'shorter' ? null : (current.tone ?? null), opening: current.opening, ending: current.ending },
     )
     if (!letter) {
       res.status(502).json({ error: 'Wivoza couldn’t rewrite the note. It is unchanged; please try again.' })
@@ -452,6 +455,15 @@ export async function writeLetter(id: string): Promise<void> {
   // Written again, it keeps the tone and format the supervisor chose.
   const before = w.letter as WalkthroughLetter | null
   const style = { format: isLetterFormat(before?.format) ? before.format : undefined, tone: isLetterTone(before?.tone) ? before.tone : null }
+  // How it opens and ends: whatever this supervisor's last letters didn't
+  // (2026-12-08). Written again, it moves on to the next one too.
+  const recent = await prisma.walkthrough.findMany({
+    where: { supervisorId: w.supervisorId, id: { not: id }, letter: { not: Prisma.DbNull } },
+    orderBy: { createdAt: 'desc' },
+    take: 8,
+    select: { letter: true },
+  })
+  const moves = pickMoves([before, ...recent.map((r) => r.letter as WalkthroughLetter | null)])
   try {
     const system = buildWalkthroughPrompt({
       teacherFirstName: firstName(w.teacherName),
@@ -461,10 +473,11 @@ export async function writeLetter(id: string): Promise<void> {
       notes: w.notes,
       fromObservation: !!w.observationId,
       ...style,
+      ...moves,
       sharedRules: `${INSTRUCTION_PRIORITY_NOTICE}\n${PRIVACY_NOTICE}`,
     })
     const resp = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 1500, system, messages: [{ role: 'user', content: 'Write the letter now.' }] })
-    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), undefined, style)
+    const letter = parseWalkthroughLetter(resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), undefined, { ...style, opening: moves.opening, ending: moves.ending })
     if (!letter) {
       await fail('Could not write the note. Please try again.')
       return
