@@ -35,7 +35,34 @@ function SourceLabel({ children }: { children: string }) {
   return <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">{children}</p>
 }
 
-function LevelPicker({ value, suggested, onChange, scale = DANIELSON_SCALE }: { value: Level; suggested: Level; onChange: (l: Level) => void; scale?: RubricScaleLevel[] }) {
+/// Agree with the level as shown, or a mark that it is confirmed. Every rated
+/// level needs one before the draft can be sent (2026-12-08).
+function ConfirmLevel({ level, confirmed, onConfirm }: { level: Level; confirmed: boolean; onConfirm: () => void }) {
+  if (level == null) return null
+  return confirmed ? (
+    <span className="inline-flex items-center gap-1 rounded-full bg-mint-tint px-2.5 py-1 text-xs font-semibold text-forest">✓ Confirmed</span>
+  ) : (
+    <button type="button" onClick={onConfirm} className="rounded-full border border-forest px-3 py-1 text-xs font-semibold text-forest hover:bg-mint-tint">
+      Agree with Level {level}
+    </button>
+  )
+}
+
+function LevelPicker({
+  value,
+  suggested,
+  onChange,
+  scale = DANIELSON_SCALE,
+  confirmed,
+  onConfirm,
+}: {
+  value: Level
+  suggested: Level
+  onChange: (l: Level) => void
+  scale?: RubricScaleLevel[]
+  confirmed?: boolean
+  onConfirm?: () => void
+}) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <label className="flex items-center gap-2 text-sm font-semibold text-forest">
@@ -57,6 +84,7 @@ function LevelPicker({ value, suggested, onChange, scale = DANIELSON_SCALE }: { 
         Wivoza suggested {suggested == null ? 'not enough evidence' : `Level ${suggested} · ${nameOf(scale, suggested)}`}
         {value !== suggested ? ' · changed by you' : ''}
       </span>
+      {onConfirm && <ConfirmLevel level={value} confirmed={!!confirmed} onConfirm={onConfirm} />}
     </div>
   )
 }
@@ -113,6 +141,8 @@ function ComponentCard({
   onLevel,
   onReason,
   scale,
+  confirmed,
+  onConfirm,
 }: {
   c: ObservationComponent
   /** A school's own rubric's levels; missing = Danielson. */
@@ -121,6 +151,8 @@ function ComponentCard({
   combined?: boolean
   onLevel?: (level: Level) => void
   onReason?: (text: string) => void
+  confirmed?: boolean
+  onConfirm?: () => void
 }) {
   const sources = (
     <>
@@ -193,7 +225,7 @@ function ComponentCard({
       {!scale && <RubricComponentAbout code={c.code} />}
       {onLevel ? (
         <div className="print:hidden">
-          <LevelPicker value={c.level} suggested={c.suggestedLevel} onChange={onLevel} scale={scale} />
+          <LevelPicker value={c.level} suggested={c.suggestedLevel} onChange={onLevel} scale={scale} confirmed={confirmed} onConfirm={onConfirm} />
         </div>
       ) : null}
       {scale ? <ScaleBadge level={c.level} scale={scale} /> : <RubricLevelBadge level={c.level as 1 | 2 | 3 | 4 | null} code={c.code} />}
@@ -289,6 +321,7 @@ export function ObservationReportView({
   report,
   onLevel,
   onReason,
+  onConfirm,
   closing,
   showComments = true,
   printButton = true,
@@ -299,6 +332,8 @@ export function ObservationReportView({
   onLevel?: (code: string, level: Level) => void
   /** The supervisor's draft: each component's comment can be reworded. */
   onReason?: (code: string, text: string) => void
+  /** The supervisor's draft: Agree with a level as it stands. */
+  onConfirm?: (code: string) => void
   /** The supervisor's draft: their editor for the closing paragraph. */
   closing?: ReactNode
   showComments?: boolean
@@ -306,6 +341,7 @@ export function ObservationReportView({
   printButton?: boolean
 }) {
   const domains = [...new Set(report.components.map((c) => c.domain))]
+  const confirmedSet = new Set(report.confirmed ?? [])
   return (
     <div className="flex flex-col gap-6">
       <section className="rounded-2xl border border-forest/20 bg-mint-tint/30 p-5">
@@ -360,6 +396,11 @@ export function ObservationReportView({
                       <option value="">Not enough evidence</option>
                     </select>
                   </label>
+                  {onConfirm && (
+                    <div className="mt-2">
+                      <ConfirmLevel level={c.level} confirmed={confirmedSet.has(c.code)} onConfirm={() => onConfirm(c.code)} />
+                    </div>
+                  )}
                 </div>
               )}
               <RubricLevelBadge level={c.level} source="plan" code={c.code} />
@@ -390,7 +431,7 @@ export function ObservationReportView({
           {report.components
             .filter((c) => c.domain === domain)
             .map((c) => (
-              <ComponentCard key={c.code} c={c} combined={report.combined} scale={report.scale?.length ? report.scale : undefined} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} onReason={onReason ? (t) => onReason(c.code, t) : undefined} />
+              <ComponentCard key={c.code} c={c} combined={report.combined} scale={report.scale?.length ? report.scale : undefined} onLevel={onLevel ? (l) => onLevel(c.code, l) : undefined} onReason={onReason ? (t) => onReason(c.code, t) : undefined} confirmed={confirmedSet.has(c.code)} onConfirm={onConfirm ? () => onConfirm(c.code) : undefined} />
             ))}
         </section>
       ))}

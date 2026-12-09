@@ -12,6 +12,10 @@ struct ObservationReportContent: View {
     var onLevel: ((String, Int?) -> Void)? = nil
     /// Levels changed on this screen, shown at once while they save.
     var levelOverrides: [String: Int?] = [:]
+    /// The supervisor's draft: Agree with a level as it stands.
+    var onConfirm: ((String) -> Void)? = nil
+    /// Codes confirmed on this screen, on top of report.confirmed.
+    var confirmedHere: Set<String> = []
     var showComments = true
     /// "Save as PDF", for the share sheet (Print, Files, Mail).
     var pdfButton = true
@@ -211,6 +215,7 @@ struct ObservationReportContent: View {
             RubricComponentHeader(code: c.code, name: c.name)
             if let onLevel {
                 ObservationLevelPicker(value: lv, suggested: nil) { onLevel(c.code, $0) }
+                confirmButton(c.code, lv)
             }
             RubricLevelBadge(level: lv, source: .plan, code: c.code)
             if let excerpts = c.excerpts, !excerpts.isEmpty {
@@ -231,6 +236,7 @@ struct ObservationReportContent: View {
             RubricComponentHeader(code: c.code, name: c.name)
             if let onLevel {
                 ObservationLevelPicker(value: lv, suggested: c.suggestedLevel, showSuggested: true, levels: report.levels) { onLevel(c.code, $0) }
+                confirmButton(c.code, lv)
             }
             if report.isSchoolRubric {
                 ScaleLevelBadge(level: lv, levels: report.levels)
@@ -258,6 +264,25 @@ struct ObservationReportContent: View {
             }
         }
         .rubricCard()
+    }
+
+    /// Agree with the level as shown, or a mark that it is confirmed. Every
+    /// rated level needs one before the draft can be sent (2026-12-08).
+    @ViewBuilder private func confirmButton(_ code: String, _ lv: Int?) -> some View {
+        if let onConfirm, let lv {
+            if report.confirmed.contains(code) || confirmedHere.contains(code) {
+                Label("Confirmed", systemImage: "checkmark")
+                    .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.forest)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(AppTheme.mintTint, in: Capsule())
+            } else {
+                Button("Agree with Level \(lv)") { onConfirm(code) }
+                    .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.forest)
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .overlay(Capsule().strokeBorder(AppTheme.forest))
+                    .buttonStyle(.plain)
+            }
+        }
     }
 
     @ViewBuilder private func sources(_ c: ObservationComponent) -> some View {

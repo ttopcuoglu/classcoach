@@ -963,6 +963,8 @@ struct ObservationDraftEditor: View {
     @State private var comments: String
     @State private var teacher: ObservationTeacherPick
     @State private var levels: [String: Int?] = [:]
+    /// Confirmed on this screen: Agree, or a level picked (2026-12-08).
+    @State private var confirmedHere: Set<String> = []
     @State private var busy = false
     @State private var error: String?
     @State private var confirm: ObservationConfirm?
@@ -980,7 +982,7 @@ struct ObservationDraftEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Draft. Only you can see it until you send it. Wivoza suggested each level; set your own where you disagree.")
+                Text("Draft. Only you can see it until you send it. Wivoza suggested each level: agree with it or set your own, so every level the teacher gets is yours.")
                     .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ObservationSecondaryButton(title: "Edit notes and answers", action: onEdit)
@@ -1010,7 +1012,10 @@ struct ObservationDraftEditor: View {
                 ObservationReportContent(
                     observation: observation, report: report,
                     onLevel: { code, level in setLevel(code, level) },
-                    levelOverrides: levels, showComments: false
+                    levelOverrides: levels,
+                    onConfirm: { code in confirmLevel(code) },
+                    confirmedHere: confirmedHere,
+                    showComments: false
                 )
             }
 
@@ -1055,8 +1060,13 @@ struct ObservationDraftEditor: View {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(AppTheme.terracotta600)
             }
+            if !unconfirmed.isEmpty {
+                Text("Confirm \(unconfirmed.count == 1 ? "1 more level" : "\(unconfirmed.count) more levels") before sending: \(unconfirmed.joined(separator: ", "))")
+                    .font(.footnote).foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             FlowLayout(spacing: 10) {
-                ObservationPrimaryButton(title: "Send to \(observation.teacherName)", disabled: busy || observation.teacherId == nil) {
+                ObservationPrimaryButton(title: "Send to \(observation.teacherName)", disabled: busy || observation.teacherId == nil || !unconfirmed.isEmpty) {
                     confirm = ObservationConfirm(
                         message: "Send this observation to \(observation.teacherName)? They will see the whole report, including your notes and comments. It can't be changed after sending.",
                         button: "Send"
@@ -1084,8 +1094,29 @@ struct ObservationDraftEditor: View {
     }
 
     /// Shown at once; saved behind it.
+    private var unconfirmed: [String] {
+        guard let report = observation.report else { return [] }
+        return report.unconfirmed(level: { code, base in
+            if let o = levels[code] { return o }
+            return base
+        }, confirmedHere: confirmedHere)
+    }
+
+    private func confirmLevel(_ code: String) {
+        confirmedHere.insert(code)
+        Task {
+            do {
+                _ = try await ObservationService.confirmLevel(observation.id, code: code)
+            } catch {
+                confirmedHere.remove(code)
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
     private func setLevel(_ code: String, _ level: Int?) {
         levels[code] = .some(level)
+        confirmedHere.insert(code)
         Task {
             do {
                 _ = try await ObservationService.saveLevel(observation.id, code: code, level: level)

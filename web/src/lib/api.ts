@@ -3263,6 +3263,13 @@ export type ObservationReport = {
   /** The school's own rubric's levels, lowest first; missing = Danielson's four. */
   scale?: RubricScaleLevel[]
   recordingMissing: boolean
+  /** Codes whose level the observer confirmed; a draft can't be sent until every rated one is. */
+  confirmed?: string[]
+}
+/** Rated items whose level the observer hasn't confirmed. Mirrors unconfirmedCodes on the server. */
+export function unconfirmedCodes(report: Pick<ObservationReport, 'components' | 'planning' | 'confirmed'>): string[] {
+  const done = new Set(report.confirmed ?? [])
+  return [...(report.planning ?? []), ...report.components].filter((c) => c.level != null && !done.has(c.code)).map((c) => c.code)
 }
 export type ObservationProfessional = { code: string; name: string; domain: string; level: number | null; reason: string }
 /** Domain 4 as a draft starts it: Wivoza never rates or writes these. */
@@ -3375,7 +3382,7 @@ export function regenerateObservation(id: string): Promise<Observation> {
 }
 export function saveObservationReport(
   id: string,
-  data: { levels?: Record<string, number | null>; reasons?: Record<string, string>; comments?: string; overall?: string },
+  data: { levels?: Record<string, number | null>; reasons?: Record<string, string>; confirm?: string[]; comments?: string; overall?: string },
 ): Promise<Observation> {
   return request(`/api/observations/${id}/report`, { method: 'PUT', body: JSON.stringify(data) })
 }

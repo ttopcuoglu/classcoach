@@ -12,6 +12,10 @@ import {
   parseObservationReport,
   readAnswers,
   readNotes,
+  reportForTeacher,
+  unconfirmedCodes,
+  type ObservationComponent,
+  type ObservationReport,
 } from './observationReport.ts'
 
 test('the five questions, each with Not observed; management speaks to 2c and 2d', () => {
@@ -183,4 +187,36 @@ test('Content Specialist notes are a source: cited ones count as evidence and ne
   assert.match(prompt, /write it AS the supervisor, to the teacher/)
   assert.match(prompt, /One thing to try:/)
   assert.equal(report.combined, true)
+})
+
+function comp(code: string, level: number | null, extra: Partial<ObservationComponent> = {}): ObservationComponent {
+  return {
+    code, name: code, domain: 'Domain 3', suggestedLevel: level, level, reason: 'I saw...',
+    observed: { question: 'Q?', answer: 'Smoothly' }, notes: [{ atSec: 5, text: 'note', code }],
+    recording: [{ kind: 'question', timestampSec: 10, text: 'Why?' } as never], disagreement: 'differs', nextStep: null,
+    contentNotes: [{ label: 'Accuracy', text: 'ok' }], ...extra,
+  }
+}
+
+test('every rated level must be confirmed; unrated items and Domain 4 never need it', () => {
+  const report = { components: [comp('3a', 3), comp('3b', null), comp('3c', 2)], planning: null, confirmed: ['3a'] }
+  assert.deepEqual(unconfirmedCodes(report), ['3c'])
+  assert.deepEqual(unconfirmedCodes({ ...report, confirmed: undefined }), ['3a', '3c'])
+  assert.deepEqual(unconfirmedCodes({ ...report, confirmed: ['3a', '3c'] }), [])
+})
+
+test('the teacher copy carries the observer\'s level only, and no sources on a combined report', () => {
+  const base: ObservationReport = {
+    version: 1, generatedAt: '', frameworkName: 'F', about: '', planVsLesson: null, planning: null,
+    components: [comp('3b', 3, { suggestedLevel: 2 })], comments: null, recordingMissing: false, confirmed: ['3b'], combined: true,
+  }
+  const t = reportForTeacher(base)
+  assert.equal(t.components[0].suggestedLevel, 3)
+  assert.equal(t.components[0].level, 3)
+  assert.deepEqual([t.components[0].notes, t.components[0].recording, t.components[0].observed, t.components[0].disagreement, t.components[0].contentNotes], [[], [], null, null, undefined])
+  assert.equal('confirmed' in t, false)
+  // Older, uncombined reports showed their sources to the teacher: kept.
+  const old = reportForTeacher({ ...base, combined: false })
+  assert.equal(old.components[0].notes.length, 1)
+  assert.equal(old.components[0].suggestedLevel, 3)
 })

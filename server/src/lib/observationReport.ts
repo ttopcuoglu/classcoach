@@ -234,6 +234,36 @@ export type ObservationReport = {
   scale?: RubricScaleLevel[]
   /// No usable recording: the report rests on what was seen and the plan.
   recordingMissing: boolean
+  /// Codes whose level the observer has confirmed (2026-12-08): by Agree,
+  /// by setting a level, or by rewording its note. A draft can't be sent
+  /// while a rated item is missing from it. Missing = none confirmed.
+  confirmed?: string[]
+}
+
+/// The rated items (Domain 1 from the plan, and the lesson's components)
+/// whose level the observer hasn't confirmed yet. Domain 4 is the
+/// observer's own from the start, and an unrated item doesn't count toward
+/// the scoring, so neither needs confirming.
+export function unconfirmedCodes(report: Pick<ObservationReport, 'components' | 'planning' | 'confirmed'>): string[] {
+  const done = new Set(report.confirmed ?? [])
+  return [...(report.planning ?? []), ...report.components].filter((c) => c.level != null && !done.has(c.code)).map((c) => c.code)
+}
+
+/// The report as the teacher receives it (2026-12-08): the observer's
+/// levels only, never Wivoza's suggestion, and on a combined report none of
+/// the sources the observer's notes were written from. Same shape, so older
+/// apps still read it.
+export function reportForTeacher(report: ObservationReport): ObservationReport {
+  const { confirmed: _confirmed, ...rest } = report
+  return {
+    ...rest,
+    components: report.components.map((c) => {
+      const base = { ...c, suggestedLevel: c.level }
+      if (!report.combined) return base
+      const { contentNotes: _content, ...trimmed } = base
+      return { ...trimmed, observed: null, notes: [], recording: [], disagreement: null }
+    }),
+  }
 }
 
 const DANIELSON_SCALE: RubricScaleLevel[] = ([1, 2, 3, 4] as const).map((value) => ({ value, name: RUBRIC_LEVEL_NAMES[value] }))

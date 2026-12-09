@@ -119,8 +119,11 @@ struct ObservationReport: Decodable {
     let combined: Bool
     /// The closing "Summary of the evaluation" paragraph.
     let overall: String?
+    /// Codes whose level the observer confirmed; every rated one must be
+    /// before sending (2026-12-08). Missing on older drafts = none.
+    let confirmed: [String]
 
-    private enum K: String, CodingKey { case generatedAt, frameworkName, about, planVsLesson, planning, components, comments, recordingMissing, scale, professional, combined, overall }
+    private enum K: String, CodingKey { case generatedAt, frameworkName, about, planVsLesson, planning, components, comments, recordingMissing, scale, professional, combined, overall, confirmed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         generatedAt = c.str(.generatedAt)
@@ -137,6 +140,16 @@ struct ObservationReport: Decodable {
         professional = c.list(.professional, ProfessionalItem.self)
         combined = c.bool(.combined) ?? false
         overall = c.str(.overall)
+        confirmed = c.list(.confirmed, String.self)
+    }
+
+    /// Rated items whose level isn't confirmed yet, given the levels as shown
+    /// and what was confirmed on this screen. Mirrors unconfirmedCodes on the server.
+    func unconfirmed(level: (String, Int?) -> Int?, confirmedHere: Set<String>) -> [String] {
+        let done = Set(confirmed).union(confirmedHere)
+        let planned: [(String, Int?)] = (planning ?? []).map { ($0.code, level($0.code, $0.level)) }
+        let observed: [(String, Int?)] = components.map { ($0.code, level($0.code, $0.level)) }
+        return (planned + observed).filter { $0.1 != nil && !done.contains($0.0) }.map(\.0)
     }
 
     /// The levels this report is rated on.

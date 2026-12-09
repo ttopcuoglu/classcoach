@@ -36,6 +36,8 @@ import {
   readNotes,
   type ObservationReport,
   type ObservationUtterance,
+  reportForTeacher,
+  unconfirmedCodes,
 } from '../lib/observationReport.ts'
 import { Prisma } from '../generated/prisma/client.ts'
 import { prisma } from '../lib/prisma.ts'
@@ -144,9 +146,9 @@ observationsRouter.get('/received/:id', async (req, res) => {
     res.status(404).json({ error: 'Observation not found.' })
     return
   }
-  const { observer: by, ...rest } = o
+  const { observer: by, report, ...rest } = o
   const lesson = await prisma.audioSession.findFirst({ where: { observationId: o.id, status: { in: ['analyzed', 'locked'] } }, select: { id: true } })
-  res.json({ ...rest, observerName: by.name ?? by.email, hasLesson: !!lesson })
+  res.json({ ...rest, report: reportForTeacher(report as ObservationReport), observerName: by.name ?? by.email, hasLesson: !!lesson })
 })
 
 // The recording as a lesson, read-only, for the teacher it was sent to: what
@@ -633,8 +635,16 @@ observationsRouter.put('/:id/report', async (req, res) => {
     const v = reasons[code]
     return typeof v === 'string' && v.trim() ? maskStudentNames([v.trim().slice(0, REASON_MAX)]).texts[0] : undefined
   }
+  // Setting a level (even to the one shown) or rewording a note confirms
+  // that item; so does Agree (body.confirm, a list of codes).
+  const rated = new Set([...(report.planning ?? []), ...report.components].map((c) => c.code))
+  const confirmedNow = new Set(report.confirmed ?? [])
+  for (const code of Object.keys(levels)) if (rated.has(code) && levelOf(levels[code]) !== undefined) confirmedNow.add(code)
+  for (const code of Object.keys(reasons)) if (rated.has(code) && reasonOf(code) !== undefined) confirmedNow.add(code)
+  if (Array.isArray(req.body?.confirm)) for (const code of req.body.confirm) if (typeof code === 'string' && rated.has(code)) confirmedNow.add(code)
   const next: ObservationReport = {
     ...report,
+    confirmed: [...confirmedNow],
     components: report.components.map((c) => {
       const level = levelOf(levels[c.code])
       const reason = reasonOf(c.code)
@@ -709,6 +719,16 @@ observationsRouter.post('/:id/send', async (req, res) => {
   // The teacher may have left the school since the observation began.
   if (!(await schoolTeacher(o.teacherId, me))) {
     res.status(400).json({ error: 'That teacher is no longer at your school.' })
+    return
+  }
+  // Every rated level is the observer's own decision, not Wivoza's
+  // suggestion left untouched (2026-12-08).
+  const unconfirmed = unconfirmedCodes(o.report as ObservationReport)
+  if (unconfirmed.length) {
+    res.status(400).json({
+      error: `Confirm your level on ${unconfirmed.length === 1 ? 'one more item' : `${unconfirmed.length} more items`} before sending (${unconfirmed.join(', ')}). Tap Agree, or pick your own level. On an older app, pick the level again or update the app.`,
+      unconfirmed,
+    })
     return
   }
   await prisma.observation.update({ where: { id: o.id }, data: { status: 'sent', sentAt: new Date() } })

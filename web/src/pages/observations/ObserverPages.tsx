@@ -23,6 +23,7 @@ import {
   saveObservationReport,
   professionalDefaults,
   sendObservation,
+  unconfirmedCodes,
   submitObservationAnswers,
   updateObservation,
   uploadObservationAudio,
@@ -1197,12 +1198,21 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
       setBusy(false)
     }
   }
+  // Setting a level, rewording a note or Agree confirms that item (the
+  // server does the same).
+  const withConfirmed = (code: string) => [...new Set([...(report.confirmed ?? []), code])]
+  const confirmLevel = (code: string) => {
+    onChanged({ ...observation, report: { ...report, confirmed: withConfirmed(code) } })
+    void saveObservationReport(observation.id, { confirm: [code] }).catch((e: Error) => setError(e.message))
+  }
+  const unconfirmed = unconfirmedCodes(report)
   const setLevel = (code: string, level: number | null) => {
     // Shown at once; saved behind it.
     onChanged({
       ...observation,
       report: {
         ...report,
+        confirmed: withConfirmed(code),
         components: report.components.map((c) => (c.code === code ? { ...c, level } : c)),
         // Domain 1 is Danielson's only, so its levels are 1-4.
         planning: report.planning?.map((c) => (c.code === code ? { ...c, level: level as 1 | 2 | 3 | 4 | null } : c)) ?? null,
@@ -1216,6 +1226,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
       ...observation,
       report: {
         ...report,
+        confirmed: withConfirmed(code),
         components: report.components.map((c) => (c.code === code ? { ...c, reason: text } : c)),
         planning: report.planning?.map((c) => (c.code === code ? { ...c, explanation: text } : c)) ?? null,
         professional: (report.professional ?? (report.scale ? [] : professionalDefaults())).map((c) => (c.code === code ? { ...c, reason: text } : c)),
@@ -1227,7 +1238,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-hairline px-4 py-3 print:hidden">
-        <p className="min-w-0 flex-1 text-sm text-ink-soft">Draft. Only you can see it until you send it. Wivoza suggested each level; set your own where you disagree.</p>
+        <p className="min-w-0 flex-1 text-sm text-ink-soft">Draft. Only you can see it until you send it. Wivoza suggested each level: agree with it or set your own, so every level the teacher gets is yours.</p>
         <button type="button" className={`${btnSecondary} shrink-0`} onClick={onEdit}>
           Edit notes and answers
         </button>
@@ -1252,6 +1263,7 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         report={report}
         onLevel={setLevel}
         onReason={setReason}
+        onConfirm={confirmLevel}
         showComments={false}
         printButton={false}
         closing={<OverallEditor observation={observation} onChanged={onChanged} onError={setError} />}
@@ -1294,10 +1306,23 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
       </section>
 
       {error && <p className="text-sm text-terracotta-600 print:hidden">{error}</p>}
+      {unconfirmed.length > 0 && (
+        <p className="text-sm text-ink-soft print:hidden">
+          Confirm {unconfirmed.length === 1 ? '1 more level' : `${unconfirmed.length} more levels`} before sending:{' '}
+          {unconfirmed.map((code, i) => (
+            <span key={code}>
+              {i > 0 && ', '}
+              <a href={`#component-${code}`} className="font-semibold text-forest underline">
+                {code}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
       <div className="flex flex-wrap gap-3 print:hidden">
         <button
           type="button"
-          disabled={busy || !observation.teacherId}
+          disabled={busy || !observation.teacherId || unconfirmed.length > 0}
           className={btnPrimary}
           onClick={async () => {
             if (!window.confirm(`Send this observation to ${observation.teacherName}? They will see the whole report, including your notes and comments. It can't be changed after sending.`)) return

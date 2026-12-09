@@ -14,6 +14,7 @@
 
 import { focusLineKey } from '../lib/focusLine'
 import { OBSERVATION_QUESTIONS } from '../lib/observationQuestions'
+import { unconfirmedCodes, type ObservationReport } from '../lib/api'
 
 type Json = Record<string, unknown>
 
@@ -2580,12 +2581,16 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
         })),
         comments: 'comments' in body ? String(body.comments ?? '') || null : o.report.comments,
         overall: 'overall' in body ? String(body.overall ?? '') || null : o.report.overall,
+        // As the server: a level set, a note reworded, or Agree confirms it.
+        confirmed: [...new Set([...(o.report.confirmed ?? []), ...Object.keys(levels), ...Object.keys(reasons), ...((body.confirm ?? []) as string[])])],
       }
     }
     if (action === 'overall' && o.report) {
       o.report = { ...o.report, overall: `${o.report.overall ?? ''} (Written again from your levels.)`.trim() }
     }
     if (action === 'send') {
+      // As the server: refused while a rated level is unconfirmed.
+      if (o.report && unconfirmedCodes(o.report as unknown as ObservationReport).length) return previewObservationOut(o)
       o.status = 'sent'
       o.sentAt = new Date().toISOString()
     }
@@ -2906,7 +2911,7 @@ type PreviewObservation = {
   answeredAt: string | null
   hasRecording: boolean
   plan: { label: string; sections: number } | null
-  report: ReturnType<typeof previewObservationReport> | null
+  report: (ReturnType<typeof previewObservationReport> & { confirmed?: string[] }) | null
   generatingSince: number
   recordingLive?: boolean
   rubric?: typeof PREVIEW_RUBRIC_OBS | null

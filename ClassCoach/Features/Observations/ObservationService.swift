@@ -109,6 +109,11 @@ enum ObservationService {
         )
     }
 
+    /// Agree with a level as it stands (2026-12-08).
+    static func confirmLevel(_ id: String, code: String) async throws -> Observation {
+        try await APIClient.shared.request("/api/observations/\(id)/report", method: "PUT", body: ["confirm": [code]])
+    }
+
     static func saveComments(_ id: String, comments: String) async throws -> Observation {
         try await APIClient.shared.request("/api/observations/\(id)/report", method: "PUT", body: ["comments": comments])
     }
