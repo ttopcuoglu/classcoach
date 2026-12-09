@@ -2242,6 +2242,7 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
         { name: 'Art', teachers: 2, observed: 1, enough: false, components: [], needs: [], strengths: [] },
       ],
       withoutDepartment: 3,
+      notCounted: { notSent: 2, typedName: 1, otherSchool: 1, older: 0, otherRubric: [] },
     }
   }
   if (path.startsWith('/api/admin/members')) {

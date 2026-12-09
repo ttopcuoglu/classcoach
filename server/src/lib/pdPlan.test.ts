@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildSchoolPdPlan, meetsLevel } from './pdPlan.ts'
+import { buildSchoolPdPlan, meetsLevel, whyNotCounted } from './pdPlan.ts'
 import type { ObservationReport } from './observationReport.ts'
 
 const NOW = new Date('2026-12-08T12:00:00Z')
@@ -89,4 +89,22 @@ test('too few observed teachers, observations on another rubric, or older than a
   assert.equal(plan.coverage.observed, 1)
   assert.equal(plan.school.enough, false)
   assert.deepEqual(plan.school.components, [])
+})
+
+test('an empty PD Plan says which observations were left out, and why', () => {
+  const NOW2 = new Date('2026-12-08T12:00:00Z')
+  const r = whyNotCounted({
+    organizationId: 'org',
+    frameworkName: 'Danielson',
+    now: NOW2,
+    observations: [
+      { organizationId: 'org', teacherId: 't1', sentAt: null, frameworkName: 'Danielson' },
+      { organizationId: 'org', teacherId: null, sentAt: NOW2, frameworkName: 'Danielson' },
+      { organizationId: 'other', teacherId: 't1', sentAt: NOW2, frameworkName: 'Danielson' },
+      { organizationId: 'org', teacherId: 't1', sentAt: new Date('2025-01-01'), frameworkName: 'Danielson' },
+      { organizationId: 'org', teacherId: 't1', sentAt: NOW2, frameworkName: 'Our Rubric' },
+      { organizationId: 'org', teacherId: 't1', sentAt: NOW2, frameworkName: 'Danielson' },
+    ],
+  })
+  assert.deepEqual(r, { notSent: 1, typedName: 1, otherSchool: 1, older: 1, otherRubric: [{ name: 'Our Rubric', count: 1 }] })
 })

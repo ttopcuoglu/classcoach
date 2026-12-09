@@ -141,3 +141,34 @@ export function buildSchoolPdPlan(input: {
     withoutDepartment: input.teachers.filter((t) => !t.department).length,
   }
 }
+
+/// Why observations didn't count (2026-12-08), so an empty PD Plan explains
+/// itself. Counts only. "otherSchool": sent to one of this school's teachers
+/// but filed under another school (made from an account at another school).
+export type PdNotCounted = {
+  notSent: number
+  typedName: number
+  otherSchool: number
+  older: number
+  otherRubric: { name: string; count: number }[]
+}
+
+export function whyNotCounted(input: {
+  organizationId: string
+  frameworkName: string
+  observations: { organizationId: string | null; teacherId: string | null; sentAt: Date | null; frameworkName: string | null }[]
+  now?: Date
+}): PdNotCounted {
+  const since = new Date((input.now ?? new Date()).getTime() - PD_WINDOW_DAYS * 86_400_000)
+  const out: PdNotCounted = { notSent: 0, typedName: 0, otherSchool: 0, older: 0, otherRubric: [] }
+  const rubrics = new Map<string, number>()
+  for (const o of input.observations) {
+    if (!o.sentAt) out.notSent++
+    else if (!o.teacherId) out.typedName++
+    else if (o.organizationId !== input.organizationId) out.otherSchool++
+    else if (o.sentAt < since) out.older++
+    else if (o.frameworkName !== input.frameworkName) rubrics.set(o.frameworkName ?? 'No report', (rubrics.get(o.frameworkName ?? 'No report') ?? 0) + 1)
+  }
+  out.otherRubric = [...rubrics].map(([name, count]) => ({ name, count }))
+  return out
+}

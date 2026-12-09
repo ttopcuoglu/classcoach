@@ -85,6 +85,7 @@ export function PdPlanPanel({
             Each teacher counts once, from their latest observation on {plan.frameworkName}. A teacher meets a component at Level{' '}
             {plan.meetsAt} ({plan.meetsName}) or higher.
           </p>
+          <NotCounted plan={plan} />
 
           <section className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -237,6 +238,35 @@ function GroupView({ group, plan, scopeName }: { group: PdGroup; plan: SchoolPdP
         </ul>
         <p className="mt-3 text-xs text-ink-soft">Green: teachers at {plan.meetsName} or above. Components rated for fewer than {plan.minGroup} teachers are left out.</p>
       </div>
+    </div>
+  )
+}
+
+/// Observations that didn't count, and why, so an empty plan explains itself.
+function NotCounted({ plan }: { plan: SchoolPdPlan }) {
+  const n = plan.notCounted
+  if (!n) return null
+  const plural = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
+  const lines = [
+    n.notSent ? `${plural(n.notSent, 'is', 'are')} not sent yet (a draft or still being written). Only sent observations count.` : null,
+    n.typedName
+      ? `${plural(n.typedName, 'was', 'were')} sent to a teacher whose name was typed in, not picked from your school's list, so ${n.typedName === 1 ? 'it isn’t' : 'they aren’t'} linked to a teacher.`
+      : null,
+    n.otherSchool ? `${plural(n.otherSchool, 'was', 'were')} written from an account at another school, so ${n.otherSchool === 1 ? 'it counts' : 'they count'} there, not here.` : null,
+    n.older ? `${plural(n.older, 'is', 'are')} more than a year old.` : null,
+    ...n.otherRubric.map((r) => `${plural(r.count, 'is', 'are')} on ${r.name}, not ${plan.frameworkName}, the rubric your school uses now.`),
+  ]
+    .filter((l): l is string => !!l)
+    .map((l) => l.replace(/^(\d+) (is|are|was|were)/, (_m, k: string, v: string) => `${k} observation${k === '1' ? '' : 's'} ${v}`))
+  if (lines.length === 0) return null
+  return (
+    <div className="rounded-2xl border border-gold/50 bg-gold-tint/30 p-4 text-sm text-ink">
+      <p className="font-semibold text-forest">Not counted</p>
+      <ul className="mt-1 list-disc pl-5">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
     </div>
   )
 }

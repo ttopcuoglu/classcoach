@@ -15,7 +15,7 @@ import { splitByCoverage } from '../lib/transcriptCoverage.ts'
 import { shownWaitTime, shownWaitTime2 } from '../lib/pauseGates.ts'
 import { Prisma } from '../generated/prisma/client.ts'
 import { prisma } from '../lib/prisma.ts'
-import { buildSchoolPdPlan, PD_WINDOW_DAYS } from '../lib/pdPlan.ts'
+import { buildSchoolPdPlan, whyNotCounted, PD_WINDOW_DAYS } from '../lib/pdPlan.ts'
 import { RUBRIC_FRAMEWORKS } from '../lib/rubricLens.ts'
 import { activeRubricFor } from '../lib/schoolRubricStore.ts'
 import type { ObservationReport } from '../lib/observationReport.ts'
@@ -1723,13 +1723,25 @@ adminRouter.get('/pd-plan', async (req, res) => {
   const teachers = members
     .filter((m) => observed.has(m.id) || m.alsoTeaches || (m.role === 'teacher' && m._count.supervisees === 0))
     .map((m) => ({ id: m.id, department: m.department }))
-  res.json(
-    buildSchoolPdPlan({
+  const frameworkName = rubric ? rubric.name : RUBRIC_FRAMEWORKS.danielson_2022.name
+  // Everything made at this school or sent to its teachers, for the "not
+  // counted" line: which observations were left out, and why (counts only).
+  const all = await prisma.observation.findMany({
+    where: { OR: [{ organizationId }, { teacherId: { in: members.map((m) => m.id) } }], status: { notIn: ['failed'] } },
+    select: { organizationId: true, teacherId: true, sentAt: true, report: true },
+  })
+  res.json({
+    ...buildSchoolPdPlan({
       teachers,
-      frameworkName: rubric ? rubric.name : RUBRIC_FRAMEWORKS.danielson_2022.name,
+      frameworkName,
       observations: observations.map((o) => ({ teacherId: o.teacherId!, sentAt: o.sentAt!, report: o.report as unknown as ObservationReport })),
     }),
-  )
+    notCounted: whyNotCounted({
+      organizationId,
+      frameworkName,
+      observations: all.map((o) => ({ ...o, frameworkName: (o.report as { frameworkName?: string } | null)?.frameworkName ?? null })),
+    }),
+  })
 })
 
 adminRouter.get('/coaching-priorities', async (req, res) => {

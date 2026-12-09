@@ -1694,6 +1694,8 @@ export type SchoolPdPlan = {
   school: PdGroup
   departments: (PdGroup & { name: string; teachers: number })[]
   withoutDepartment: number
+  /// Observations left out, and why (counts only). Older servers omit it.
+  notCounted?: { notSent: number; typedName: number; otherSchool: number; older: number; otherRubric: { name: string; count: number }[] }
 }
 export function getSchoolPdPlan(organizationId?: string): Promise<SchoolPdPlan> {
   return request(`/api/admin/pd-plan${orgQuery(organizationId)}`)
