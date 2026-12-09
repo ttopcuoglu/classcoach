@@ -3948,3 +3948,54 @@ export function suggestGrowthFocus(data: { teacherId: string; title: string; not
 export function getTeacherGrowth(teacherId: string): Promise<TeacherGrowthView> {
   return request(`/api/growth-plan/teacher/${teacherId}`)
 }
+
+// ---- My Teachers (routes/myTeachers.ts, 2026-12-08) ----
+
+export type MyTeacherRow = {
+  teacherId: string
+  teacherName: string
+  department: string | null
+  assigned: boolean
+  observations: number
+  lastObservedAt: string | null
+  frameworkName: string | null
+  overall: { average: number; level: number; rated: number } | null
+  scaleName: string | null
+  growthPlanShared: boolean
+}
+
+export type RecordComponent = {
+  code: string
+  name: string
+  domain: string
+  levels: { observationId: string; level: number | null }[]
+  latest: number | null
+  average: number | null
+}
+
+export type TeacherRecordView = {
+  teacher: { id: string; name: string; department: string | null; subject: string | null; gradeLevel: string | null }
+  assigned: boolean
+  year: number
+  years: number[]
+  record: {
+    observations: { id: string; date: string; observerName: string; mine: boolean; lessonTitle: string | null; frameworkName: string; average: number | null; level: number | null }[]
+    frameworks: {
+      name: string
+      scale: RubricScaleLevel[]
+      observationIds: string[]
+      components: RecordComponent[]
+      domains: { domain: string; average: number; rated: number }[]
+      overall: { average: number; level: number; rated: number } | null
+    }[]
+  }
+  growthPlan: { goals: { title: string; code: string | null; status: 'active' | 'done' }[]; sharedAt: string | null } | null
+}
+
+export function getMyTeachers(year?: number): Promise<{ year: number; teachers: MyTeacherRow[] }> {
+  return request(`/api/my-teachers${year ? `?year=${year}` : ''}`)
+}
+
+export function getTeacherRecord(teacherId: string, year?: number): Promise<TeacherRecordView> {
+  return request(`/api/my-teachers/${encodeURIComponent(teacherId)}${year ? `?year=${year}` : ''}`)
+}

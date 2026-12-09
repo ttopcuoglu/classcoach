@@ -63,6 +63,7 @@ before(async () => {
     const { prisma } = await import('../lib/prisma.ts')
     const { adminRouter } = await import('./admin.ts')
     const { growthPlanRouter } = await import('./growthPlan.ts')
+    const { myTeachersRouter } = await import('./myTeachers.ts')
 
     const org = await prisma.organization.create({ data: { name: 'Maple Ridge Academy', joinCode: 'MAPLE9' } })
     const otherOrg = await prisma.organization.create({ data: { name: 'Elm Street School', joinCode: 'ELM999' } })
@@ -89,6 +90,7 @@ before(async () => {
     })
     app.use('/api/admin', adminRouter)
     app.use('/api/growth-plan', growthPlanRouter)
+    app.use('/api/my-teachers', myTeachersRouter)
     const server = app.listen(0)
     await new Promise<void>((resolve) => server.once('listening', () => resolve()))
     const { port: httpPort } = server.address() as AddressInfo
@@ -216,4 +218,51 @@ test('the school PD Plan is counts only, for admins only', async (t) => {
   const science = body.departments.find((d: { name: string }) => d.name === 'Science')
   assert.equal(science.enough, false)
   assert.deepEqual(science.components, [])
+})
+
+test('My Teachers: my own observations, plus every one sent to a teacher I evaluate; nobody else', async (t) => {
+  if (!ctx) return t.skip(skipReason ?? 'no database')
+  const { ids } = ctx
+  const { prisma } = await import('../lib/prisma.ts')
+  const principal = { id: ids.principal, role: 'org_admin' }
+  const sup = { id: ids.supervisor, role: 'teacher' }
+  const other = { id: ids.otherSupervisor, role: 'teacher' }
+  // By now Ms. Rivera's supervisor is Other Coach. Assign Mr. Okafor to the
+  // Assistant Principal, and let Other Coach observe him too.
+  assert.equal((await call(`/api/admin/members/${ids.t2}`, principal, patch({ supervisorId: ids.supervisor }))).status, 200)
+  await prisma.observation.create({
+    data: { observerId: ids.otherSupervisor, organizationId: ids.org, teacherId: ids.t2, teacherName: 'Mr. Okafor', status: 'sent', sentAt: new Date(), report: report({ '3b': 3 }) },
+  })
+  // A draft is never part of anyone's record.
+  await prisma.observation.create({
+    data: { observerId: ids.supervisor, organizationId: ids.org, teacherId: ids.t3, teacherName: 'Ms. Lin', status: 'draft', report: report({ '3b': 1 }) },
+  })
+
+  assert.equal((await call('/api/my-teachers', { id: ids.teacher, role: 'teacher' })).status, 403, 'teachers have no My Teachers')
+  assert.equal((await call(`/api/my-teachers/${ids.t2}`, { id: ids.outsider, role: 'teacher' })).status, 403)
+
+  type Row = { teacherId: string; assigned: boolean; observations: number }
+  const mine = JSON.parse((await call('/api/my-teachers', sup)).text).teachers as Row[]
+  const byId = (rows: Row[], id: string) => rows.find((r) => r.teacherId === id)
+  // My evaluee: both observations, Other Coach's included.
+  assert.deepEqual(byId(mine, ids.t2), { ...byId(mine, ids.t2)!, assigned: true, observations: 2 })
+  // Not mine to evaluate: only what I sent (one each), never the draft.
+  assert.equal(byId(mine, ids.teacher)?.observations, 1)
+  assert.equal(byId(mine, ids.t3)?.observations, 1)
+
+  const theirs = JSON.parse((await call('/api/my-teachers', other)).text).teachers as Row[]
+  assert.equal(byId(theirs, ids.teacher)?.assigned, true)
+  assert.equal(byId(theirs, ids.teacher)?.observations, 1, 'my evaluee: the observation someone else sent')
+  assert.equal(byId(theirs, ids.t2)?.observations, 1, 'not my evaluee: only my own')
+  assert.equal(byId(theirs, ids.t3), undefined, 'never observed, not assigned: not listed')
+  assert.equal((await call(`/api/my-teachers/${ids.t3}`, other)).status, 404)
+
+  const record = await call(`/api/my-teachers/${ids.t2}`, other)
+  assert.equal(record.status, 200)
+  const body = JSON.parse(record.text)
+  assert.equal(body.assigned, false)
+  assert.equal(body.record.observations.length, 1)
+  assert.equal(body.record.observations[0].mine, true)
+  assert.equal(body.growthPlan, null, 'a Growth Plan only for their evaluator, and only if shared')
+  assert.ok(!record.text.includes('Assistant Principal'), 'no other observer’s observation leaks')
 })

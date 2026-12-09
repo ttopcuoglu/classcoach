@@ -265,7 +265,8 @@ const SUPERVISOR_GROUPS_ALL: { heading: string; links: SupervisorLink[] }[] = [
     heading: 'Supervision',
     links: [
       { to: '/admin/evaluations', label: 'Overview', icon: GridIcon, active: (p, v) => p.startsWith('/admin/evaluations') && (v == null || v === 'overview') },
-      { to: '/admin/evaluations?view=teachers', label: 'My Teachers', icon: UserIcon, active: (p, v) => p === '/admin/evaluations' && v === 'teachers' },
+      // Each teacher's record from sent observations (2026-12-08).
+      { to: '/admin/my-teachers', label: 'My Teachers', icon: UserIcon, active: (p) => p.startsWith('/admin/my-teachers') },
       { to: '/admin/evaluations?view=reports', label: 'Reports', icon: ChartBarIcon, active: (p, v) => p === '/admin/evaluations' && v === 'reports' },
     ],
   },
@@ -287,12 +288,12 @@ const SUPERVISOR_GROUPS_ALL: { heading: string; links: SupervisorLink[] }[] = [
   },
 ]
 
-// Overview, My Teachers and Reports are off for now (the user's call,
-// 2026-11-24); Self Evaluations opens /admin/evaluations instead, and a
+// Overview and Reports are off for now (the user's call, 2026-11-24); My
+// Teachers came back 2026-12-08 as its own page; Self Evaluations opens /admin/evaluations instead, and a
 // shared Self Evaluation lights it.
 const SUPERVISOR_GROUPS = WORKSPACE_VIEWS_ON
   ? SUPERVISOR_GROUPS_ALL
-  : SUPERVISOR_GROUPS_ALL.filter((g) => g.heading !== 'Supervision').map((g) => ({
+  : SUPERVISOR_GROUPS_ALL.map((g) => (g.heading === 'Supervision' ? { ...g, links: g.links.filter((l) => l.label === 'My Teachers') } : g)).map((g) => ({
       ...g,
       links: g.links.map((l) => (l.label === 'Self Evaluations' ? { ...l, to: '/admin/evaluations', active: (p: string) => p.startsWith('/admin/evaluations') } : l)),
     }))

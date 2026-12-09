@@ -29,6 +29,7 @@ const GrowthPlan = lazy(() => import('./pages/GrowthPlan'))
 const PlanReviewPages = lazy(() => import('./pages/planReviews/PlanReviewPages'))
 const ReceivedPlanReview = lazy(() => import('./pages/planReviews/ReceivedPlanReview'))
 const WalkthroughPages = lazy(() => import('./pages/walkthroughs/WalkthroughPages'))
+const MyTeachers = lazy(() => import('./pages/MyTeachers'))
 const ReceivedWalkthrough = lazy(() => import('./pages/walkthroughs/ReceivedWalkthrough'))
 const LessonPlanning = lazy(() => import('./pages/LessonPlanning'))
 const AssignmentCoachExport = lazy(() => import('./pages/AssignmentCoachExport'))
@@ -332,6 +333,15 @@ export default function App() {
               <Route
                 path="admin/lesson-plan-reviews/:id"
                 element={canSupervise(user) ? <PlanReviewPages /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+              />
+              {/* My Teachers: each teacher's record from sent observations (routes/myTeachers.ts). */}
+              <Route
+                path="admin/my-teachers"
+                element={canSupervise(user) ? <MyTeachers /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
+              />
+              <Route
+                path="admin/my-teachers/:teacherId"
+                element={canSupervise(user) ? <MyTeachers /> : <Navigate to={user != null && user.role !== 'teacher' ? '/admin' : '/'} replace />}
               />
               {/* Walkthroughs: supervisors and principals (routes/walkthroughs.ts). */}
               <Route

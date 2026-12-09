@@ -10,6 +10,7 @@ import { leadersRouter } from './routes/leaders.ts'
 import { audioSessionsRouter, failOrphanedAnalyses, failOrphanedTranscriptions } from './routes/audioSessions.ts'
 import { selfEvalSharesRouter } from './routes/selfEvalShares.ts'
 import { growthPlanRouter } from './routes/growthPlan.ts'
+import { myTeachersRouter } from './routes/myTeachers.ts'
 import { observationsRouter } from './routes/observations.ts'
 import { schoolRubricsRouter } from './routes/schoolRubrics.ts'
 import { planReviewsRouter } from './routes/planReviews.ts'
@@ -145,6 +146,7 @@ app.use('/api/billing', requireAuth, billingRouter)
 app.use('/api/audio-sessions', requireAuth, audioSessionsRouter)
 app.use('/api/self-eval-shares', requireAuth, selfEvalSharesRouter)
 app.use('/api/growth-plan', requireAuth, growthPlanRouter)
+app.use('/api/my-teachers', requireAuth, myTeachersRouter)
 app.use('/api/observations', requireAuth, observationsRouter)
 app.use('/api/school-rubrics', requireAuth, schoolRubricsRouter)
 app.use('/api/plan-reviews', requireAuth, planReviewsRouter)

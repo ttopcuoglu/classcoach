@@ -2098,6 +2098,61 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       return { status: 'ok' }
     }
   }
+  // My Teachers (routes/myTeachers.ts).
+  if (path === '/api/my-teachers') {
+    return {
+      year: 2026,
+      teachers: [
+        { teacherId: 'u4', teacherName: 'Maya Chen', department: 'Science', assigned: true, observations: 3, lastObservedAt: '2026-12-06T00:00:00.000Z', frameworkName: 'Danielson Framework for Teaching (2022)', overall: { average: 2.8, level: 3, rated: 24 }, scaleName: 'Proficient', growthPlanShared: previewGrowth.shared },
+        { teacherId: 'u5', teacherName: 'Jordan Ellis', department: 'Math', assigned: true, observations: 1, lastObservedAt: '2026-10-14T00:00:00.000Z', frameworkName: 'Danielson Framework for Teaching (2022)', overall: { average: 3.3, level: 3, rated: 9 }, scaleName: 'Proficient', growthPlanShared: false },
+        { teacherId: 'u6', teacherName: 'Sam Rivera', department: 'Math', assigned: true, observations: 0, lastObservedAt: null, frameworkName: null, overall: null, scaleName: null, growthPlanShared: false },
+        { teacherId: 'u7', teacherName: 'Priya Nair', department: 'English', assigned: false, observations: 1, lastObservedAt: '2026-11-03T00:00:00.000Z', frameworkName: 'Danielson Framework for Teaching (2022)', overall: { average: 2.4, level: 2, rated: 9 }, scaleName: 'Basic', growthPlanShared: false },
+      ],
+    }
+  }
+  if (path.startsWith('/api/my-teachers/')) {
+    const codes: [string, string, string][] = [
+      ['2a', 'Cultivating Respectful and Affirming Environments', 'Domain 2'],
+      ['2b', 'Fostering a Culture for Learning', 'Domain 2'],
+      ['2c', 'Maintaining Purposeful Environments', 'Domain 2'],
+      ['2d', 'Supporting Positive Student Behavior', 'Domain 2'],
+      ['3a', 'Communicating About Purpose and Content', 'Domain 3'],
+      ['3b', 'Using Questioning and Discussion Techniques', 'Domain 3'],
+      ['3c', 'Engaging Students in Learning', 'Domain 3'],
+      ['3d', 'Using Assessment for Learning', 'Domain 3'],
+    ]
+    const grid: Record<string, (number | null)[]> = { '2a': [3, 4, 4], '2b': [3, 3, 3], '2c': [2, 2, 3], '2d': [3, 3, null], '3a': [3, 3, 3], '3b': [2, 2, 3], '3c': [2, 3, 3], '3d': [1, 2, 2] }
+    const ids = ['o1', 'o2', 'preview-obs-sent']
+    const comps = codes.map(([code, name, domain]) => {
+      const lv = grid[code]
+      const rated = lv.filter((x): x is number => x != null)
+      return { code, name, domain, levels: ids.map((id, i) => ({ observationId: id, level: lv[i] })), latest: [...rated].pop() ?? null, average: Math.round((rated.reduce((a, b) => a + b, 0) / rated.length) * 10) / 10 }
+    })
+    return {
+      teacher: { id: 'u4', name: 'Maya Chen', department: 'Science', subject: 'Science', gradeLevel: '8th' },
+      assigned: true,
+      year: 2026,
+      years: [2026, 2025],
+      record: {
+        observations: [
+          { id: 'preview-obs-sent', date: '2026-12-06T00:00:00.000Z', observerName: 'Preview Dept Head', mine: true, lessonTitle: 'Why salt water conducts', frameworkName: 'Danielson', average: 3, level: 3 },
+          { id: 'o2', date: '2026-10-20T00:00:00.000Z', observerName: 'Dr. Alvarez', mine: false, lessonTitle: 'Density lab', frameworkName: 'Danielson', average: 2.8, level: 3 },
+          { id: 'o1', date: '2026-09-18T00:00:00.000Z', observerName: 'Preview Dept Head', mine: true, lessonTitle: 'Lab safety', frameworkName: 'Danielson', average: 2.4, level: 2 },
+        ],
+        frameworks: [
+          {
+            name: 'Danielson Framework for Teaching (2022)',
+            scale: [{ value: 1, name: 'Emerging' }, { value: 2, name: 'Basic' }, { value: 3, name: 'Proficient' }, { value: 4, name: 'Distinguished' }],
+            observationIds: ids,
+            components: comps,
+            domains: [{ domain: 'Domain 2', average: 3, rated: 11 }, { domain: 'Domain 3', average: 2.6, rated: 12 }],
+            overall: { average: 2.8, level: 3, rated: 23 },
+          },
+        ],
+      },
+      growthPlan: previewGrowth.shared ? { goals: previewGrowth.goals.filter((g) => g.status === 'active' || g.status === 'done').map((g) => ({ title: g.title, code: g.code, status: g.status as 'active' | 'done' })), sharedAt: new Date().toISOString() } : null,
+    }
+  }
   // The teacher's own Growth Plan (routes/growthPlan.ts).
   if (path.startsWith('/api/growth-plan')) {
     const g = previewGrowth
