@@ -48,6 +48,7 @@ import { buildPlanningPrompt, parsePlanning, planSections, PLAN_TEXT_MAX, type P
 import { activeRubricFor } from '../lib/schoolRubricStore.ts'
 import type { ObservationRubric } from '../lib/schoolRubric.ts'
 import { maskStudentNames } from '../lib/studentNames.ts'
+import { typedNameKey } from '../lib/teacherRecord.ts'
 import { checkAndLogUsage } from '../lib/usageLimit.ts'
 import { writeContentNotes } from './audioSessions.ts'
 
@@ -83,6 +84,14 @@ export async function observer(req: { user?: { userId: string } }, res: Response
     return null
   }
   return me
+}
+
+/// Sent, or finished without sending (2026-12-08): no longer editable.
+export const isFinal = (o: { sentAt: Date | null; status: string }) => !!o.sentAt || o.status === 'finished'
+
+/// Same typed name ("Ms. Rivera" = "ms rivera").
+export function sameTypedName(a: string, b: string) {
+  return typedNameKey(a) !== '' && typedNameKey(a) === typedNameKey(b)
 }
 
 async function mine(id: string, observerId: string) {
@@ -258,7 +267,7 @@ observationsRouter.get('/', async (req, res) => {
 /// "Not recorded yet". The lesson's status says what's really next. Null:
 /// the status says it well enough.
 export function observationStep(status: string, sessionStatus: string | null): 'not_recorded' | 'processing' | 'pick_voice' | 'add_answers' | null {
-  if (sessionStatus === 'tagging' && !['draft', 'sent', 'failed', 'pending', 'generating'].includes(status)) return 'pick_voice'
+  if (sessionStatus === 'tagging' && !['draft', 'sent', 'finished', 'failed', 'pending', 'generating'].includes(status)) return 'pick_voice'
   if (status !== 'recording') return null
   if (sessionStatus === 'transcribing' || sessionStatus === 'analyzing') return 'processing'
   // Transcribed and read, or no usable recording: the questions are next.
@@ -345,7 +354,7 @@ observationsRouter.patch('/:id', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
   const o = await mine(String(req.params.id), me.id)
-  if (!o || o.sentAt) {
+  if (!o || isFinal(o)) {
     res.status(o ? 400 : 404).json({ error: o ? 'This observation was already sent.' : 'Observation not found.' })
     return
   }
@@ -473,7 +482,7 @@ observationsRouter.post('/:id/plan', planUpload.single('file'), async (req, res)
   const me = await observer(req, res)
   if (!me) return
   const o = await mine(String(req.params.id), me.id)
-  if (!o || o.sentAt) {
+  if (!o || isFinal(o)) {
     res.status(o ? 400 : 404).json({ error: o ? 'This observation was already sent.' : 'Observation not found.' })
     return
   }
@@ -504,7 +513,7 @@ observationsRouter.delete('/:id/plan', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
   const o = await mine(String(req.params.id), me.id)
-  if (!o || o.sentAt) {
+  if (!o || isFinal(o)) {
     res.status(o ? 400 : 404).json({ error: o ? 'This observation was already sent.' : 'Observation not found.' })
     return
   }
@@ -518,7 +527,7 @@ observationsRouter.post('/:id/notes', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
   const o = await mine(String(req.params.id), me.id)
-  if (!o || o.sentAt) {
+  if (!o || isFinal(o)) {
     res.status(o ? 400 : 404).json({ error: o ? 'This observation was already sent.' : 'Observation not found.' })
     return
   }
@@ -546,7 +555,7 @@ observationsRouter.delete('/:id/notes/:noteId', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
   const o = await mine(String(req.params.id), me.id)
-  if (!o || o.sentAt) {
+  if (!o || isFinal(o)) {
     res.status(o ? 400 : 404).json({ error: o ? 'This observation was already sent.' : 'Observation not found.' })
     return
   }
@@ -565,7 +574,7 @@ observationsRouter.post('/:id/answers', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
   const o = await mine(String(req.params.id), me.id)
-  if (!o || o.sentAt) {
+  if (!o || isFinal(o)) {
     res.status(o ? 400 : 404).json({ error: o ? 'This observation was already sent.' : 'Observation not found.' })
     return
   }
@@ -606,7 +615,7 @@ observationsRouter.post('/:id/generate', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
   const o = await mine(String(req.params.id), me.id)
-  if (!o || o.sentAt || !o.answeredAt || !['draft', 'failed'].includes(o.status)) {
+  if (!o || isFinal(o) || !o.answeredAt || !['draft', 'failed'].includes(o.status)) {
     res.status(o ? 400 : 404).json({ error: o ? 'This observation can’t be written again now.' : 'Observation not found.' })
     return
   }
@@ -735,6 +744,59 @@ observationsRouter.post('/:id/send', async (req, res) => {
   res.json(forObserver((await mine(o.id, me.id))!))
 })
 
+// Finish without sending (2026-12-08): for a teacher who isn't in Wivoza.
+// Locked like a sent observation; the observer prints it or saves a PDF.
+// It counts in the PD Plan and My Teachers under the typed name. Linking the
+// teacher later (POST /:id/link) sends it, and every other observation of
+// theirs finished the same way.
+observationsRouter.post('/:id/finish', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const o = await mine(String(req.params.id), me.id)
+  if (!o || o.status !== 'draft' || !o.report) {
+    res.status(o ? 400 : 404).json({ error: o ? 'Only a finished draft can be finished.' : 'Observation not found.' })
+    return
+  }
+  if (o.teacherId) {
+    res.status(400).json({ error: `${o.teacherName} is in Wivoza: send it to them instead.` })
+    return
+  }
+  const unconfirmed = unconfirmedCodes(o.report as ObservationReport)
+  if (unconfirmed.length) {
+    res.status(400).json({
+      error: `Confirm your level on ${unconfirmed.length === 1 ? 'one more item' : `${unconfirmed.length} more items`} before finishing (${unconfirmed.join(', ')}).`,
+      unconfirmed,
+    })
+    return
+  }
+  await prisma.observation.update({ where: { id: o.id }, data: { status: 'finished' } })
+  res.json(forObserver((await mine(o.id, me.id))!))
+})
+
+// Link a finished observation's teacher once they're in Wivoza: it's sent to
+// them now, with every other observation I finished under the same name.
+observationsRouter.post('/:id/link', async (req, res) => {
+  const me = await observer(req, res)
+  if (!me) return
+  const o = await mine(String(req.params.id), me.id)
+  if (!o || o.status !== 'finished') {
+    res.status(o ? 400 : 404).json({ error: o ? 'Only a finished observation can be linked here.' : 'Observation not found.' })
+    return
+  }
+  const t = typeof req.body?.teacherId === 'string' ? await schoolTeacher(req.body.teacherId, me) : null
+  if (!t) {
+    res.status(400).json({ error: 'Choose a teacher at your school.' })
+    return
+  }
+  const others = await prisma.observation.findMany({ where: { observerId: me.id, status: 'finished', teacherId: null }, select: { id: true, teacherName: true } })
+  const ids = others.filter((x) => x.id === o.id || sameTypedName(x.teacherName, o.teacherName)).map((x) => x.id)
+  await prisma.observation.updateMany({
+    where: { id: { in: ids }, status: 'finished', teacherId: null },
+    data: { teacherId: t.id, teacherName: t.name ?? t.email, status: 'sent', sentAt: new Date() },
+  })
+  res.json({ ...forObserver((await mine(o.id, me.id))!), linked: ids.length })
+})
+
 observationsRouter.delete('/:id', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
@@ -770,7 +832,7 @@ export async function generateWhenReady(id: string): Promise<void> {
     (Array.isArray(waiting.transcript) && waiting.transcript.length > 0)
   if (!recordingDone) return
   const claimed = await prisma.observation.updateMany({
-    where: { id, answeredAt: { not: null }, sentAt: null, status: { notIn: ['generating', 'draft', 'sent', 'failed'] } },
+    where: { id, answeredAt: { not: null }, sentAt: null, status: { notIn: ['generating', 'draft', 'sent', 'finished', 'failed'] } },
     data: { status: 'generating', failureReason: null },
   })
   if (claimed.count === 0) return

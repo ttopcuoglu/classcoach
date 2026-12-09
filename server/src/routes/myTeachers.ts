@@ -10,7 +10,7 @@
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.ts'
 import type { ObservationReport } from '../lib/observationReport.ts'
-import { buildTeacherRecord, schoolYearOf, schoolYearRange } from '../lib/teacherRecord.ts'
+import { buildTeacherRecord, schoolYearOf, schoolYearRange, typedNameKey } from '../lib/teacherRecord.ts'
 import { observer } from './observations.ts'
 
 export const myTeachersRouter = Router()
@@ -66,8 +66,37 @@ myTeachersRouter.get('/', async (req, res) => {
       overall: main?.overall ?? null,
       scaleName: main?.overall ? (main.scale[main.overall.level - 1]?.name ?? null) : null,
       growthPlanShared: shared.has(t.id),
+      notInWivoza: false,
     }
   })
+  // Teachers not in Wivoza: my observations finished without sending, one
+  // row per typed name (2026-12-08).
+  const finished = await prisma.observation.findMany({
+    where: { observerId: me.id, status: 'finished', teacherId: null, observedAt: { gte: from, lt: to } },
+    select: { id: true, teacherName: true, observerId: true, observedAt: true, report: true },
+  })
+  const byName = new Map<string, typeof finished>()
+  for (const o of finished) byName.set(typedNameKey(o.teacherName), [...(byName.get(typedNameKey(o.teacherName)) ?? []), o])
+  for (const [key, obs] of byName) {
+    const record = buildTeacherRecord(
+      obs.map((o) => ({ id: o.id, sentAt: o.observedAt, observerId: o.observerId, observerName: '', lessonTitle: null, report: o.report as ObservationReport })),
+      me.id,
+    )
+    const main = record.frameworks[0] ?? null
+    rows.push({
+      teacherId: `name:${key}`,
+      teacherName: obs[obs.length - 1].teacherName,
+      department: null,
+      assigned: false,
+      observations: obs.length,
+      lastObservedAt: record.observations[0]?.date ?? null,
+      frameworkName: main?.name ?? null,
+      overall: main?.overall ?? null,
+      scaleName: main?.overall ? (main.scale[main.overall.level - 1]?.name ?? null) : null,
+      growthPlanShared: false,
+      notInWivoza: true,
+    } as (typeof rows)[number])
+  }
   rows.sort((a, b) => Number(b.assigned) - Number(a.assigned) || a.teacherName.localeCompare(b.teacherName))
   res.json({ year, teachers: rows })
 })
@@ -75,6 +104,35 @@ myTeachersRouter.get('/', async (req, res) => {
 myTeachersRouter.get('/:teacherId', async (req, res) => {
   const me = await observer(req, res)
   if (!me) return
+  // A teacher not in Wivoza: my finished observations under that typed name.
+  if (req.params.teacherId.startsWith('name:')) {
+    const key = req.params.teacherId.slice(5)
+    const year = yearParam(req.query.year)
+    const { from, to } = schoolYearRange(year)
+    const mineAll = await prisma.observation.findMany({
+      where: { observerId: me.id, status: 'finished', teacherId: null },
+      select: { id: true, teacherName: true, observedAt: true, lessonTitle: true, report: true },
+    })
+    const same = mineAll.filter((o) => typedNameKey(o.teacherName) === key)
+    if (!same.length) {
+      res.status(404).json({ error: 'Teacher not found.' })
+      return
+    }
+    const inYear = same.filter((o) => o.observedAt >= from && o.observedAt < to)
+    res.json({
+      teacher: { id: req.params.teacherId, name: same[same.length - 1].teacherName, department: null, subject: null, gradeLevel: null },
+      assigned: false,
+      notInWivoza: true,
+      year,
+      years: [...new Set([schoolYearOf(new Date()), ...same.map((o) => schoolYearOf(o.observedAt))])].sort((a, b) => b - a),
+      record: buildTeacherRecord(
+        inYear.map((o) => ({ id: o.id, sentAt: o.observedAt, observerId: me.id, observerName: '', lessonTitle: o.lessonTitle, report: o.report as ObservationReport })),
+        me.id,
+      ),
+      growthPlan: null,
+    })
+    return
+  }
   const teacher = await prisma.user.findFirst({
     where: { id: req.params.teacherId, ...(me.organizationId ? { organizationId: me.organizationId } : {}) },
     select: { id: true, name: true, email: true, department: true, subjects: true, gradeLevels: true, supervisorId: true },
@@ -117,6 +175,7 @@ myTeachersRouter.get('/:teacherId', async (req, res) => {
     assigned,
     year,
     years: [...new Set([schoolYearOf(new Date()), ...years.map((y) => schoolYearOf(y.sentAt!))])].sort((a, b) => b - a),
+    notInWivoza: false,
     record,
     growthPlan: goals ? { goals, sharedAt: plan!.sharedAt?.toISOString() ?? null } : null,
   })

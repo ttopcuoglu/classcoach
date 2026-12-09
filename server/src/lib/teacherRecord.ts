@@ -11,6 +11,13 @@
 import { observationScore, reportScale, type ObservationReport } from './observationReport.ts'
 import type { RubricScaleLevel } from './schoolRubric.ts'
 
+/// A typed teacher name, for matching: case, spacing and dots ignored
+/// ("Ms. Rivera" = "ms rivera"). Titles are kept, so Mr. and Ms. Smith
+/// stay two teachers.
+export function typedNameKey(name: string): string {
+  return name.toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
 /// The school year a date falls in, named by the year it starts (Aug 1).
 export function schoolYearOf(d: Date): number {
   return d.getUTCMonth() >= 7 ? d.getUTCFullYear() : d.getUTCFullYear() - 1

@@ -64,6 +64,7 @@ before(async () => {
     const { adminRouter } = await import('./admin.ts')
     const { growthPlanRouter } = await import('./growthPlan.ts')
     const { myTeachersRouter } = await import('./myTeachers.ts')
+    const { observationsRouter } = await import('./observations.ts')
 
     const org = await prisma.organization.create({ data: { name: 'Maple Ridge Academy', joinCode: 'MAPLE9' } })
     const otherOrg = await prisma.organization.create({ data: { name: 'Elm Street School', joinCode: 'ELM999' } })
@@ -91,6 +92,7 @@ before(async () => {
     app.use('/api/admin', adminRouter)
     app.use('/api/growth-plan', growthPlanRouter)
     app.use('/api/my-teachers', myTeachersRouter)
+    app.use('/api/observations', observationsRouter)
     const server = app.listen(0)
     await new Promise<void>((resolve) => server.once('listening', () => resolve()))
     const { port: httpPort } = server.address() as AddressInfo
@@ -265,4 +267,49 @@ test('My Teachers: my own observations, plus every one sent to a teacher I evalu
   assert.equal(body.record.observations[0].mine, true)
   assert.equal(body.growthPlan, null, 'a Growth Plan only for their evaluator, and only if shared')
   assert.ok(!record.text.includes('Assistant Principal'), 'no other observer’s observation leaks')
+})
+
+test('Finish without sending: locked, counted under the typed name, and sent once the teacher is linked', async (t) => {
+  if (!ctx) return t.skip(skipReason ?? 'no database')
+  const { ids } = ctx
+  const { prisma } = await import('../lib/prisma.ts')
+  const principal = { id: ids.principal, role: 'org_admin' }
+  const sup = { id: ids.supervisor, role: 'teacher' }
+  const typed = (name: string, levels: Record<string, number>, confirmed = true) =>
+    prisma.observation.create({
+      data: {
+        observerId: ids.supervisor, organizationId: ids.org, teacherId: null, teacherName: name, status: 'draft', answeredAt: new Date(),
+        report: { ...report(levels), confirmed: confirmed ? Object.keys(levels) : [] },
+      },
+    })
+  const a = await typed('Ms. Park', { '3b': 2, '2a': 3 }, false)
+  const b = await typed('ms park', { '3b': 3, '2a': 3 })
+
+  const before = JSON.parse((await call('/api/admin/pd-plan', principal)).text)
+  const unconfirmed = await call(`/api/observations/${a.id}/finish`, sup, post({}))
+  assert.equal(unconfirmed.status, 400, 'every level confirmed first, as for Send')
+  await prisma.observation.update({ where: { id: a.id }, data: { report: { ...report({ '3b': 2, '2a': 3 }), confirmed: ['3b', '2a'] } } })
+  assert.equal((await call(`/api/observations/${a.id}/finish`, sup, post({}))).status, 200)
+  assert.equal((await call(`/api/observations/${b.id}/finish`, sup, post({}))).status, 200)
+  // Finished is final: no more edits.
+  assert.equal((await call(`/api/observations/${a.id}/notes`, sup, post({ text: 'late note' }))).status, 400)
+  assert.equal((await call(`/api/observations/${a.id}/report`, sup, put({ levels: { '3b': 4 } }))).status, 400)
+
+  // Counted once, under the typed name, in the PD Plan and My Teachers.
+  const after = JSON.parse((await call('/api/admin/pd-plan', principal)).text)
+  assert.equal(after.coverage.observed, before.coverage.observed + 1)
+  const plan = await call('/api/admin/pd-plan', principal)
+  assert.ok(!plan.text.toLowerCase().includes('park'), 'still no names in the PD Plan')
+  const list = JSON.parse((await call('/api/my-teachers', sup)).text).teachers as { teacherId: string; observations: number }[]
+  const park = list.find((r) => r.teacherId === 'name:ms park')
+  assert.equal(park?.observations, 2)
+  assert.equal((await call('/api/my-teachers/name:ms%20park', { id: ids.otherSupervisor, role: 'teacher' })).status, 404, 'only the observer has it')
+
+  // Ms. Park joins: linking one sends both to her.
+  const park2 = await prisma.user.create({ data: { email: 'park@test.example', name: 'Ms. Park', organizationId: ids.org } })
+  const linked = await call(`/api/observations/${a.id}/link`, sup, post({ teacherId: park2.id }))
+  assert.equal(linked.status, 200)
+  assert.equal(JSON.parse(linked.text).linked, 2)
+  const received = JSON.parse((await call('/api/observations/received', { id: park2.id, role: 'teacher' })).text) as unknown[]
+  assert.equal(received.length, 2)
 })

@@ -2680,7 +2680,7 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       } else if (method === 'DELETE') target.notes = list.filter((x) => x.id !== noteRoute[2])
       return { notes: target.notes ?? [] }
     }
-    const one = route.match(/^\/api\/observations\/([\w-]+)(?:\/(audio|plan|answers|generate|report|send|overall))?$/)
+    const one = route.match(/^\/api\/observations\/([\w-]+)(?:\/(audio|plan|answers|generate|report|send|overall|finish|link))?$/)
     const o = one ? previewObservations.find((x) => x.id === one[1]) : undefined
     if (!one || !o) return null
     const action = one[2]
@@ -2748,6 +2748,16 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
       if (o.report && unconfirmedCodes(o.report as unknown as ObservationReport).length) return previewObservationOut(o)
       o.status = 'sent'
       o.sentAt = new Date().toISOString()
+    }
+    if (action === 'finish') {
+      if (o.report && unconfirmedCodes(o.report as unknown as ObservationReport).length) return previewObservationOut(o)
+      o.status = 'finished' as typeof o.status
+    }
+    if (action === 'link') {
+      o.status = 'sent'
+      o.teacherId = String(body.teacherId)
+      o.sentAt = new Date().toISOString()
+      return { ...previewObservationOut(o), linked: 1 }
     }
     if (o.status === 'generating' && Date.now() - o.generatingSince > 2500) {
       o.status = 'draft'

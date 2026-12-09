@@ -78,7 +78,7 @@ function TeacherList() {
       {data && (
         <>
           <TeacherTable title="Assigned to you" blurb="You're their supervisor: every observation sent to them counts, whoever wrote it." rows={assigned} year={data.year} empty="No teachers are assigned to you. Your school admin assigns supervisors." />
-          {others.length > 0 && <TeacherTable title="Others you observed" blurb="Only the observations you sent." rows={others} year={data.year} />}
+          {others.length > 0 && <TeacherTable title="Others you observed" blurb="Only the observations you sent, or finished for a teacher not in Wivoza." rows={others} year={data.year} />}
         </>
       )}
       <p className="text-xs text-ink-soft">
@@ -115,6 +115,7 @@ function TeacherTable({ title, blurb, rows, year, empty }: { title: string; blur
               <span>
                 <span className="font-semibold text-forest">{r.teacherName}</span>
                 {r.department && <span className="ml-2 text-xs text-ink-soft">{r.department}</span>}
+                {r.notInWivoza && <span className="ml-2 rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">not in Wivoza</span>}
               </span>
               <span className="text-ink">{r.observations}</span>
               <span className="text-ink-soft">{r.lastObservedAt ? shortDate(r.lastObservedAt) : '—'}</span>
@@ -182,7 +183,12 @@ function TeacherRecordPage({ teacherId }: { teacherId: string }) {
         </div>
       </div>
 
-      {!view.assigned && (
+      {view.notInWivoza ? (
+        <p className="rounded-xl bg-cream px-4 py-3 text-sm text-ink-soft print:hidden">
+          {teacher.name} isn&rsquo;t in Wivoza: these are the observations you finished without sending under this name. Once they join, link them on an
+          observation to send them all.
+        </p>
+      ) : !view.assigned && (
         <p className="rounded-xl bg-cream px-4 py-3 text-sm text-ink-soft print:hidden">
           You&rsquo;re not {teacher.name}&rsquo;s supervisor, so this shows only the observations you sent them.
         </p>

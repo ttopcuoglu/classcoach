@@ -3251,6 +3251,8 @@ export type SupervisorWorkspace = {
 // ---- Observations (routes/observations.ts) ----
 
 export type ObservationStatus = 'recording' | 'transcribing' | 'transcribed' | 'no_recording' | 'pending' | 'generating' | 'draft' | 'failed' | 'sent'
+  /** Finished without sending: the teacher isn't in Wivoza (2026-12-08). */
+  | 'finished'
 export type ObservationNote = { id?: string; atSec: number; text: string; code: string | null }
 export type ObservationEvidenceMoment = { kind: string; timestampSec: number; text: string }
 export type ObservationComponent = {
@@ -3416,6 +3418,14 @@ export function rewriteObservationOverall(id: string): Promise<Observation> {
 }
 export function sendObservation(id: string): Promise<Observation> {
   return request(`/api/observations/${id}/send`, { method: 'POST' })
+}
+/** Finish without sending, for a teacher who isn't in Wivoza (2026-12-08). */
+export function finishObservation(id: string): Promise<Observation> {
+  return request(`/api/observations/${id}/finish`, { method: 'POST' })
+}
+/** Link a finished observation's teacher: sends it, and every other one finished under that name. */
+export function linkObservation(id: string, teacherId: string): Promise<Observation & { linked: number }> {
+  return request(`/api/observations/${id}/link`, { method: 'POST', body: JSON.stringify({ teacherId }) })
 }
 export function deleteObservation(id: string): Promise<{ ok: true }> {
   return request(`/api/observations/${id}`, { method: 'DELETE' })
@@ -3964,6 +3974,8 @@ export type MyTeacherRow = {
   overall: { average: number; level: number; rated: number } | null
   scaleName: string | null
   growthPlanShared: boolean
+  /** Finished without sending: a typed name, not a Wivoza account. */
+  notInWivoza?: boolean
 }
 
 export type RecordComponent = {
@@ -3978,6 +3990,7 @@ export type RecordComponent = {
 export type TeacherRecordView = {
   teacher: { id: string; name: string; department: string | null; subject: string | null; gradeLevel: string | null }
   assigned: boolean
+  notInWivoza?: boolean
   year: number
   years: number[]
   record: {

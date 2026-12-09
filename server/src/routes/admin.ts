@@ -16,6 +16,7 @@ import { shownWaitTime, shownWaitTime2 } from '../lib/pauseGates.ts'
 import { Prisma } from '../generated/prisma/client.ts'
 import { prisma } from '../lib/prisma.ts'
 import { buildSchoolPdPlan, whyNotCounted, PD_WINDOW_DAYS } from '../lib/pdPlan.ts'
+import { typedNameKey } from '../lib/teacherRecord.ts'
 import { RUBRIC_FRAMEWORKS } from '../lib/rubricLens.ts'
 import { activeRubricFor } from '../lib/schoolRubricStore.ts'
 import type { ObservationReport } from '../lib/observationReport.ts'
@@ -1712,34 +1713,52 @@ adminRouter.get('/pd-plan', async (req, res) => {
       select: { id: true, role: true, alsoTeaches: true, department: true, _count: { select: { supervisees: true } } },
     }),
     prisma.observation.findMany({
-      where: { organizationId, sentAt: { gte: since }, teacherId: { not: null }, report: { not: Prisma.AnyNull } },
-      select: { teacherId: true, sentAt: true, report: true },
+      where: {
+        organizationId,
+        report: { not: Prisma.AnyNull },
+        // Sent to a teacher, or finished without sending for a teacher who
+        // isn't in Wivoza (counted under the typed name, dated by the lesson).
+        OR: [
+          { sentAt: { gte: since }, teacherId: { not: null } },
+          { status: 'finished', teacherId: null, observedAt: { gte: since } },
+        ],
+      },
+      select: { teacherId: true, teacherName: true, sentAt: true, observedAt: true, report: true },
     }),
     activeRubricFor(organizationId),
   ])
-  const observed = new Set(observations.map((o) => o.teacherId))
+  // A teacher not in Wivoza is one teacher per typed name.
+  const keyed = observations.map((o) => ({ ...o, key: o.teacherId ?? `name:${typedNameKey(o.teacherName)}`, date: o.sentAt ?? o.observedAt }))
+  const observed = new Set(keyed.map((o) => o.key))
   // Teachers: not a school admin or a supervisor unless they also teach, and
   // anyone who was observed.
   const teachers = members
     .filter((m) => observed.has(m.id) || m.alsoTeaches || (m.role === 'teacher' && m._count.supervisees === 0))
-    .map((m) => ({ id: m.id, department: m.department }))
+    .map((m) => ({ id: m.id, department: m.department as string | null }))
+  for (const k of observed) if (k.startsWith('name:')) teachers.push({ id: k, department: null })
   const frameworkName = rubric ? rubric.name : RUBRIC_FRAMEWORKS.danielson_2022.name
   // Everything made at this school or sent to its teachers, for the "not
   // counted" line: which observations were left out, and why (counts only).
   const all = await prisma.observation.findMany({
     where: { OR: [{ organizationId }, { teacherId: { in: members.map((m) => m.id) } }], status: { notIn: ['failed'] } },
-    select: { organizationId: true, teacherId: true, sentAt: true, report: true },
+    select: { organizationId: true, teacherId: true, sentAt: true, status: true, observedAt: true, report: true },
   })
   res.json({
     ...buildSchoolPdPlan({
       teachers,
       frameworkName,
-      observations: observations.map((o) => ({ teacherId: o.teacherId!, sentAt: o.sentAt!, report: o.report as unknown as ObservationReport })),
+      observations: keyed.map((o) => ({ teacherId: o.key, sentAt: o.date, report: o.report as unknown as ObservationReport })),
     }),
     notCounted: whyNotCounted({
       organizationId,
       frameworkName,
-      observations: all.map((o) => ({ ...o, frameworkName: (o.report as { frameworkName?: string } | null)?.frameworkName ?? null })),
+      observations: all.map((o) => ({
+        organizationId: o.organizationId,
+        // Finished without sending counts as done, under the typed name.
+        teacherId: o.teacherId ?? (o.status === 'finished' ? 'typed' : null),
+        sentAt: o.sentAt ?? (o.status === 'finished' ? o.observedAt : null),
+        frameworkName: (o.report as { frameworkName?: string } | null)?.frameworkName ?? null,
+      })),
     }),
   })
 })

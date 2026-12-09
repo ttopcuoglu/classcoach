@@ -23,6 +23,8 @@ import {
   saveObservationReport,
   professionalDefaults,
   sendObservation,
+  finishObservation,
+  linkObservation,
   getTeacherGrowth,
   suggestGrowthFocus,
   type TeacherGrowthView,
@@ -86,6 +88,7 @@ const STATUS_LABEL: Record<ObservationStatus, { label: string; tone: string }> =
   draft: { label: 'Draft', tone: 'bg-mint-tint/70 text-forest' },
   failed: { label: 'Needs a retry', tone: 'bg-terracotta/15 text-terracotta-600' },
   sent: { label: 'Sent', tone: 'bg-forest text-cream' },
+  finished: { label: 'Finished, not sent', tone: 'bg-forest/80 text-cream' },
 }
 
 /// The list's label: the step when the server sends one (a recording that
@@ -387,6 +390,7 @@ function ObservationFlow({ id }: { id: string }) {
             Sent to {o.teacherName} on {new Date(o.sentAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}.
           </p>
         )}
+        {o.status === 'finished' && <FinishedBanner observation={o} onChanged={setO} />}
         {o.sentAt && o.teacherId && o.report && <GrowthFocusPanel observation={o} report={o.report} teacherId={o.teacherId} />}
         {o.report && <ObservationReportView observation={o} report={o.report} />}
       </>
@@ -396,11 +400,56 @@ function ObservationFlow({ id }: { id: string }) {
       {header}
       <WithLessonTabs
         sessionId={o.sessionStatus === 'analyzed' ? o.sessionId : null}
-        walkthrough={<ObservationWalkthrough observationId={o.id} canWrite={!!o.report && ['draft', 'sent'].includes(o.status)} />}
+        walkthrough={<ObservationWalkthrough observationId={o.id} canWrite={!!o.report && ['draft', 'sent', 'finished'].includes(o.status)} />}
       >
         <div className="flex flex-col gap-6">{content}</div>
       </WithLessonTabs>
     </Shell>
+  )
+}
+
+/// Finished without sending (2026-12-08): the teacher isn't in Wivoza. Print
+/// it to share; once they join, link them and it's sent, with every other
+/// observation finished under the same name.
+function FinishedBanner({ observation, onChanged }: { observation: Observation; onChanged: (o: Observation) => void }) {
+  const [teacher, setTeacher] = useState<TeacherPick>({ id: null, name: '' })
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5 print:hidden">
+      <p className="text-sm text-ink">
+        <b>Finished, not sent.</b> {observation.teacherName} isn&rsquo;t in Wivoza: print this report or save it as a PDF to give them. It counts in My
+        Teachers and the PD Plan under this name.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <PrintButton />
+      </div>
+      <p className="text-sm text-ink-soft">Have they joined Wivoza? Choose them to send it, along with any other observation you finished under this name.</p>
+      <TeacherBox value={teacher} onChange={setTeacher} />
+      <div>
+        <button
+          type="button"
+          disabled={busy || !teacher.id}
+          className={btnSecondary}
+          onClick={async () => {
+            if (!teacher.id || !window.confirm(`Send this to ${teacher.name}? They'll see the whole report.`)) return
+            setBusy(true)
+            try {
+              const { linked, ...o } = await linkObservation(observation.id, teacher.id)
+              onChanged(o)
+              setMessage(linked > 1 ? `Sent, with ${linked - 1} more finished under the same name.` : 'Sent.')
+            } catch (e) {
+              setMessage((e as Error).message)
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          Link and send
+        </button>
+      </div>
+      {message && <p className="text-sm text-forest">{message}</p>}
+    </section>
   )
 }
 
@@ -1363,6 +1412,10 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
               Link teacher
             </button>
           </div>
+          <p className="text-sm text-ink-soft">
+            Not in Wivoza? <b>Finish without sending</b> at the bottom: print it or save a PDF to give them. It still counts in My Teachers and the PD Plan, and
+            if they join later you can link them and send it.
+          </p>
         </section>
       )}
 
@@ -1440,6 +1493,20 @@ function DraftEditor({ observation, onChanged, onEdit }: { observation: Observat
         >
           Send to {observation.teacherName}
         </button>
+        {!observation.teacherId && (
+          <button
+            type="button"
+            disabled={busy || unconfirmed.length > 0}
+            className={btnPrimary}
+            onClick={async () => {
+              if (!window.confirm(`Finish this observation without sending it? ${observation.teacherName} isn't in Wivoza, so print it or save a PDF to give them. It can't be changed after finishing.`)) return
+              await saveObservationReport(observation.id, { comments }).catch(() => null)
+              await run(() => finishObservation(observation.id))
+            }}
+          >
+            Finish without sending
+          </button>
+        )}
         <PrintButton />
         <button
           type="button"
