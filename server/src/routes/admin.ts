@@ -13,7 +13,12 @@ import {
 import { mergeBreakdownGroups } from '../lib/breakdownGroups.ts'
 import { splitByCoverage } from '../lib/transcriptCoverage.ts'
 import { shownWaitTime, shownWaitTime2 } from '../lib/pauseGates.ts'
+import { Prisma } from '../generated/prisma/client.ts'
 import { prisma } from '../lib/prisma.ts'
+import { buildSchoolPdPlan, PD_WINDOW_DAYS } from '../lib/pdPlan.ts'
+import { RUBRIC_FRAMEWORKS } from '../lib/rubricLens.ts'
+import { activeRubricFor } from '../lib/schoolRubricStore.ts'
+import type { ObservationReport } from '../lib/observationReport.ts'
 import { ADMIN_PRIORITY_SELECT } from '../lib/schoolPriorities.ts'
 import { draftGuidance, MAX_DRAFT_INPUT_CHARS } from '../lib/schoolPriorityDraft.ts'
 import { checkGuidance, GUIDANCE_FIELDS, MAX_ACTIVE_PRIORITIES, type Guidance } from '../lib/schoolPriorityRules.ts'
@@ -1081,7 +1086,7 @@ adminRouter.get('/members', async (req, res) => {
 
   const members = await prisma.user.findMany({
     where: { organizationId },
-    select: { id: true, name: true, email: true, jobTitle: true, role: true, suspendedAt: true, createdAt: true, supervisorId: true, alsoTeaches: true, subjects: true, gradeLevels: true },
+    select: { id: true, name: true, email: true, jobTitle: true, role: true, suspendedAt: true, createdAt: true, supervisorId: true, alsoTeaches: true, subjects: true, gradeLevels: true, department: true },
     orderBy: { createdAt: 'asc' },
   })
 
@@ -1198,8 +1203,13 @@ adminRouter.patch('/members/:id', async (req, res) => {
   // Self Evaluation supervisor: a school admin assigns one for their own school's
   // members, always someone else in that same school (findScopedMember has
   // already pinned the target to the school in scope).
-  const { supervisorId, alsoTeaches } = (req.body ?? {}) as { supervisorId?: unknown; alsoTeaches?: unknown }
-  const data: UserEdits & { supervisorId?: string | null; alsoTeaches?: boolean } = { ...parsed.edits }
+  const { supervisorId, alsoTeaches, department } = (req.body ?? {}) as { supervisorId?: unknown; alsoTeaches?: unknown; department?: unknown }
+  const data: UserEdits & { supervisorId?: string | null; alsoTeaches?: boolean; department?: string | null } = { ...parsed.edits }
+  // The teacher's department, for the PD Plan's department view (2026-12-08).
+  if (department === null || typeof department === 'string') {
+    const d = typeof department === 'string' ? department.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
+    data.department = d || null
+  }
   // A supervisor who also teaches keeps My Coaching beside the supervisor
   // workspace; one who doesn't sees only the supervisor workspace (2026-11-24).
   if (typeof alsoTeaches === 'boolean') data.alsoTeaches = alsoTeaches
@@ -1682,6 +1692,45 @@ function guidanceInput(body: Record<string, unknown>): Partial<Record<keyof Guid
   for (const field of GUIDANCE_FIELDS) out[field] = body[field]
   return out
 }
+
+// The school's PD Plan (2026-12-08, lib/pdPlan.ts): strengths and needs by
+// rubric component, for the school and each department, from the levels
+// supervisors set on the observations they sent. Counts only, never names;
+// teachers' own lessons and Self Evaluations never reach it.
+adminRouter.get('/pd-plan', async (req, res) => {
+  const resolved = await resolveScope(req, res)
+  if (!resolved) return
+  const { organizationId } = resolved
+  if (!organizationId) {
+    res.status(400).json({ error: 'Select an organization to see its PD plan.' })
+    return
+  }
+  const since = new Date(Date.now() - PD_WINDOW_DAYS * 86_400_000)
+  const [members, observations, rubric] = await Promise.all([
+    prisma.user.findMany({
+      where: { organizationId, role: { not: 'superadmin' } },
+      select: { id: true, role: true, alsoTeaches: true, department: true, _count: { select: { supervisees: true } } },
+    }),
+    prisma.observation.findMany({
+      where: { organizationId, sentAt: { gte: since }, teacherId: { not: null }, report: { not: Prisma.AnyNull } },
+      select: { teacherId: true, sentAt: true, report: true },
+    }),
+    activeRubricFor(organizationId),
+  ])
+  const observed = new Set(observations.map((o) => o.teacherId))
+  // Teachers: not a school admin or a supervisor unless they also teach, and
+  // anyone who was observed.
+  const teachers = members
+    .filter((m) => observed.has(m.id) || m.alsoTeaches || (m.role === 'teacher' && m._count.supervisees === 0))
+    .map((m) => ({ id: m.id, department: m.department }))
+  res.json(
+    buildSchoolPdPlan({
+      teachers,
+      frameworkName: rubric ? rubric.name : RUBRIC_FRAMEWORKS.danielson_2022.name,
+      observations: observations.map((o) => ({ teacherId: o.teacherId!, sentAt: o.sentAt!, report: o.report as unknown as ObservationReport })),
+    }),
+  )
+})
 
 adminRouter.get('/coaching-priorities', async (req, res) => {
   const organizationId = await priorityScope(req, res)

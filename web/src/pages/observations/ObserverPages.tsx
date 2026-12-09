@@ -23,6 +23,9 @@ import {
   saveObservationReport,
   professionalDefaults,
   sendObservation,
+  getTeacherGrowth,
+  suggestGrowthFocus,
+  type TeacherGrowthView,
   unconfirmedCodes,
   submitObservationAnswers,
   updateObservation,
@@ -30,6 +33,7 @@ import {
   type AudioSessionWithSegments,
   type SpeakerSample,
   type Observation,
+  type ObservationReport,
   type ObservationNote,
   type ObservationRubric,
   type ObservationStatus,
@@ -383,6 +387,7 @@ function ObservationFlow({ id }: { id: string }) {
             Sent to {o.teacherName} on {new Date(o.sentAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}.
           </p>
         )}
+        {o.sentAt && o.teacherId && o.report && <GrowthFocusPanel observation={o} report={o.report} teacherId={o.teacherId} />}
         {o.report && <ObservationReportView observation={o} report={o.report} />}
       </>
     )
@@ -396,6 +401,109 @@ function ObservationFlow({ id }: { id: string }) {
         <div className="flex flex-col gap-6">{content}</div>
       </WithLessonTabs>
     </Shell>
+  )
+}
+
+/// After sending (2026-12-08): the teacher's Growth Plan as far as this
+/// supervisor may see it (their goals, only if they shared them), and a way to
+/// suggest a focus, which the teacher accepts or declines. Defaults to the
+/// lowest-rated component and its "One thing to try".
+function GrowthFocusPanel({ observation, report, teacherId }: { observation: Observation; report: ObservationReport; teacherId: string }) {
+  const [view, setView] = useState<TeacherGrowthView | null>(null)
+  const [open, setOpen] = useState(false)
+  const rated = report.components.filter((c) => c.level != null).sort((a, b) => (a.level ?? 9) - (b.level ?? 9))
+  const [code, setCode] = useState(rated[0]?.code ?? '')
+  const pick = report.components.find((c) => c.code === code) ?? null
+  const tryLine = (c: ObservationReport['components'][number]) => c.reason.match(/One thing to try:\s*(.+)$/i)?.[1]?.trim() || c.nextStep || ''
+  const [title, setTitle] = useState(pick ? pick.name : '')
+  const [note, setNote] = useState(pick ? tryLine(pick) : '')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const load = () => void getTeacherGrowth(teacherId).then(setView).catch(() => setView(null))
+  useEffect(load, [teacherId])
+  const choose = (next: string) => {
+    setCode(next)
+    const c = report.components.find((x) => x.code === next)
+    setTitle(c ? c.name : '')
+    setNote(c ? tryLine(c) : '')
+  }
+  const pending = view?.suggestions.filter((s) => s.status === 'pending').length ?? 0
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-hairline bg-white p-5 print:hidden">
+      <div>
+        <h2 className="font-heading text-lg font-bold text-forest">{observation.teacherName}&rsquo;s Growth Plan</h2>
+        <p className="text-xs text-ink-soft">Their plan is theirs. You see their goals only if they share them with you, and you can suggest a focus they may take up.</p>
+      </div>
+      {view?.plan ? (
+        <ul className="flex flex-col gap-1 text-sm text-ink">
+          {view.plan.goals.map((g, i) => (
+            <li key={i}>
+              {g.status === 'done' ? '✓ ' : '• '}
+              {g.code && <span className="mr-1 font-semibold">{g.code}</span>}
+              {g.title}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-ink-soft">{view ? 'Not shared with you.' : 'Loading…'}</p>
+      )}
+      {view && view.suggestions.length > 0 && (
+        <p className="text-xs text-ink-soft">
+          Your suggestions: {view.suggestions.map((s) => `${s.title} (${s.status === 'pending' ? 'waiting' : s.status})`).join('; ')}
+        </p>
+      )}
+      {message && <p className="text-sm text-forest">{message}</p>}
+      {!open ? (
+        <div>
+          <button type="button" className={btnSecondary} disabled={pending >= 3} onClick={() => setOpen(true)}>
+            Suggest a focus
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {rated.length > 0 && (
+            <label className="text-sm text-ink">
+              From this observation
+              <select value={code} onChange={(e) => choose(e.target.value)} className={`${input} mt-1`}>
+                {rated.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} {c.name}
+                  </option>
+                ))}
+                <option value="">Something else</option>
+              </select>
+            </label>
+          )}
+          <input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="The focus, in a few words" aria-label="Focus" className={input} />
+          <textarea value={note} maxLength={800} rows={3} onChange={(e) => setNote(e.target.value)} placeholder="Why, and one thing to try" aria-label="Note to the teacher" className={input} />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={busy || !title.trim()}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await suggestGrowthFocus({ teacherId, title, note, code: code || null, observationId: observation.id })
+                  setOpen(false)
+                  setMessage(`Sent. ${observation.teacherName} can add it to their goals or decline it.`)
+                  load()
+                } catch (e) {
+                  setMessage((e as Error).message)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              Send suggestion
+            </button>
+            <button type="button" className={btnSecondary} onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }
 

@@ -2090,11 +2090,110 @@ function answer(path: string, method: string, body: Json): Json | Json[] | null 
     if (target) Object.assign(target, body)
     return { status: 'ok' }
   }
+  {
+    const member = path.match(/^\/api\/admin\/members\/([^/]+)$/)
+    if (member && method === 'PATCH') {
+      const row = PREVIEW_USERS.find((u) => u.id === member[1]) as Json | undefined
+      if (row) Object.assign(row, body)
+      return { status: 'ok' }
+    }
+  }
+  // The teacher's own Growth Plan (routes/growthPlan.ts).
+  if (path.startsWith('/api/growth-plan')) {
+    const g = previewGrowth
+    const view = () => ({ ...g, goals: g.goals, suggestions: g.suggestions.filter((x) => x.status === 'pending') })
+    if (path === '/api/growth-plan' && method === 'GET') return view()
+    if (path === '/api/growth-plan' && method === 'PUT') {
+      g.goals = (body.goals ?? []) as typeof g.goals
+      if (!g.startsOn && g.goals.some((x) => x.status === 'active')) {
+        g.startsOn = new Date().toISOString()
+        g.endsOn = new Date(Date.now() + 42 * 86_400_000).toISOString()
+      }
+      return view()
+    }
+    if (path === '/api/growth-plan/draft') {
+      g.goals = [
+        ...g.goals.filter((x) => x.status !== 'proposed'),
+        { id: 'p1', title: 'Give every question more thinking time', why: 'Your November observation and two of your own lessons point to quick answers from the same few students.', steps: ['Wait three seconds before calling on anyone', 'Ask students to tell a partner first'], code: '3b', source: 'wivoza', status: 'proposed', createdAt: new Date().toISOString() },
+        { id: 'p2', title: 'End each lesson with a quick check', why: 'Your Self Evaluations rarely heard a check on what students learned.', steps: ['Use one exit ticket question', 'Sort answers into got it / not yet'], code: '3d', source: 'wivoza', status: 'proposed', createdAt: new Date().toISOString() },
+      ]
+      g.strength = 'Students feel safe to try: your warm, respectful classroom shows up in every source.'
+      g.draftedAt = new Date().toISOString()
+      return view()
+    }
+    if (path === '/api/growth-plan/share') {
+      g.shared = body.share === true
+      return view()
+    }
+    if (path === '/api/growth-plan/new-cycle') {
+      g.goals = g.goals.filter((x) => x.status === 'active' || x.status === 'proposed')
+      return view()
+    }
+    const answer = path.match(/^\/api\/growth-plan\/suggestions\/([^/]+)$/)
+    if (answer) {
+      const sug = g.suggestions.find((x) => x.id === answer[1])
+      if (sug) {
+        sug.status = body.accept ? 'accepted' : 'declined'
+        if (body.accept) g.goals.push({ id: `s-${sug.id}`, title: sug.title, why: sug.note, steps: [], code: sug.code, source: 'supervisor', status: 'active', createdAt: new Date().toISOString() })
+      }
+      return view()
+    }
+    if (path === '/api/growth-plan/visibility') {
+      return {
+        supervisorName: g.supervisorName,
+        growthPlan: g.shared ? { sharedAt: new Date().toISOString(), goals: g.goals.filter((x) => x.status === 'active' || x.status === 'done') } : null,
+        selfEvaluations: [{ sessionId: 'preview-report', date: '2026-11-20T00:00:00.000Z', subject: 'Science', sharedAt: '2026-11-21T00:00:00.000Z' }],
+        sentToYou: { observations: 1, walkthroughs: 1, planReviews: 0 },
+      }
+    }
+    if (path === '/api/growth-plan/suggest') {
+      g.suggestions.unshift({ id: `sug-${g.suggestions.length + 1}`, title: String(body.title), note: String(body.note ?? ''), code: (body.code as string) ?? null, createdAt: new Date().toISOString(), supervisorName: 'Preview Dept Head', status: 'pending' })
+      return { status: 'ok' }
+    }
+    if (path.startsWith('/api/growth-plan/teacher/')) {
+      return {
+        teacherName: 'Jordan Ellis',
+        plan: g.shared ? { sharedAt: new Date().toISOString(), startsOn: g.startsOn, endsOn: g.endsOn, goals: g.goals.filter((x) => x.status === 'active' || x.status === 'done').map(({ title, why, steps, code, status }) => ({ title, why, steps, code, status })) } : null,
+        suggestions: g.suggestions.map(({ id, title, code, status, createdAt }) => ({ id, title, code, status, createdAt })),
+      }
+    }
+  }
+  // The school's PD Plan (lib/pdPlan.ts): 14 of 20 teachers observed.
+  if (path.startsWith('/api/admin/pd-plan')) {
+    const c = (code: string, name: string, domain: string, rated: number, below: number, average: number) => ({ code, name, domain, rated, below, average })
+    const env = 'Domain 2: Learning Environments'
+    const exp = 'Domain 3: Learning Experiences'
+    const all = [
+      c('2a', 'Cultivating Respectful and Affirming Environments', env, 14, 0, 3.4),
+      c('2b', 'Fostering a Culture for Learning', env, 14, 2, 3.0),
+      c('2c', 'Maintaining Purposeful Environments', env, 14, 3, 2.9),
+      c('2d', 'Supporting Positive Student Behavior', env, 13, 1, 3.1),
+      c('3a', 'Communicating About Purpose and Content', exp, 14, 2, 3.0),
+      c('3b', 'Using Questioning and Discussion Techniques', exp, 14, 9, 2.4),
+      c('3c', 'Engaging Students in Learning', exp, 14, 4, 2.8),
+      c('3d', 'Using Assessment for Learning', exp, 14, 7, 2.5),
+    ]
+    const school = { observed: 14, enough: true, components: all, needs: [all[5], all[7], all[6]], strengths: [all[0], all[3]] }
+    return {
+      frameworkName: 'Danielson Framework for Teaching (2022)',
+      meetsAt: 3,
+      meetsName: 'Meeting Expectations',
+      minGroup: 3,
+      coverage: { teachers: 20, observed: 14, observedLast90Days: 9 },
+      school,
+      departments: [
+        { name: 'Math', teachers: 6, ...school, observed: 5, needs: [all[7]], strengths: [all[0]] },
+        { name: 'Science', teachers: 4, ...school, observed: 4, needs: [all[5]], strengths: [all[3]] },
+        { name: 'Art', teachers: 2, observed: 1, enough: false, components: [], needs: [], strengths: [] },
+      ],
+      withoutDepartment: 3,
+    }
+  }
   if (path.startsWith('/api/admin/members')) {
     return PREVIEW_USERS.filter((u) => u.organizationId === 'preview-org').map((u) => ({
       id: u.id, name: u.name, email: u.email, jobTitle: u.jobTitle, role: u.role, suspendedAt: u.suspendedAt,
       createdAt: u.createdAt, lastActiveAt: '2026-11-14T00:00:00.000Z', supervisorId: u.supervisorId ?? null,
-      subjects: u.subjects ?? null, gradeLevels: u.gradeLevels ?? null,
+      subjects: u.subjects ?? null, gradeLevels: u.gradeLevels ?? null, department: (u as Json).department ?? null,
     }))
   }
   if (path === '/api/admin/users') return PREVIEW_USERS
@@ -3331,3 +3430,26 @@ const previewWalkthroughs: PreviewWalkthrough[] = new URLSearchParams(window.loc
 
 /// A real JSON null from the server ("nothing yet"), told apart from "no preview answer".
 const PREVIEW_JSON_NULL: unique symbol = Symbol('json-null')
+
+type PreviewGrowthGoal = { id: string; title: string; why: string; steps: string[]; code: string | null; source: 'wivoza' | 'supervisor' | 'mine'; status: 'proposed' | 'active' | 'done' | 'dropped'; createdAt: string }
+const previewGrowth: {
+  goals: PreviewGrowthGoal[]
+  strength: string | null
+  startsOn: string | null
+  endsOn: string | null
+  draftedAt: string | null
+  shared: boolean
+  supervisorName: string | null
+  suggestions: { id: string; title: string; note: string; code: string | null; createdAt: string; supervisorName: string; status: string }[]
+} = {
+  goals: [],
+  strength: null,
+  startsOn: null,
+  endsOn: null,
+  draftedAt: null,
+  shared: false,
+  supervisorName: 'Preview Dept Head',
+  suggestions: [
+    { id: 'sug-1', title: 'Try a quick exit ticket', note: 'From your November observation. One thing to try: one question at the door.', code: '3d', createdAt: '2026-12-02T00:00:00.000Z', supervisorName: 'Preview Dept Head', status: 'pending' },
+  ],
+}

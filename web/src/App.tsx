@@ -25,6 +25,7 @@ const AudioCoachingExport = lazy(() => import('./pages/AudioCoachingExport'))
 const Evaluations = lazy(() => import('./pages/Evaluations'))
 const ObserverPages = lazy(() => import('./pages/observations/ObserverPages'))
 const ReceivedObservations = lazy(() => import('./pages/observations/ReceivedObservations'))
+const GrowthPlan = lazy(() => import('./pages/GrowthPlan'))
 const PlanReviewPages = lazy(() => import('./pages/planReviews/PlanReviewPages'))
 const ReceivedPlanReview = lazy(() => import('./pages/planReviews/ReceivedPlanReview'))
 const WalkthroughPages = lazy(() => import('./pages/walkthroughs/WalkthroughPages'))
@@ -293,6 +294,8 @@ export default function App() {
               <Route path="shared-self-evals" element={<Navigate to="/admin/evaluations" replace />} />
               <Route path="shared-self-evals/:sessionId" element={<SharedSelfEvalRedirect />} />
               {/* Observations a supervisor sent this teacher (read-only). */}
+              {/* The teacher's own Growth Plan (routes/growthPlan.ts). */}
+              <Route path="growth-plan" element={teacherOnly(<GrowthPlan />)} />
               <Route path="observations" element={<ReceivedObservations />} />
               <Route path="observations/:id" element={<ReceivedObservations />} />
               <Route path="plan-reviews/:id" element={<ReceivedPlanReview />} />

@@ -377,6 +377,8 @@ export type OrgMember = {
   // From their profile, comma-separated; the Department column.
   subjects?: string | null
   gradeLevels?: string | null
+  /** Set by the school admin; groups the PD Plan's department view. */
+  department?: string | null
 }
 
 // sessions/sharePct: the lessons in the snapshot's window and the share of
@@ -1564,6 +1566,8 @@ export type MemberEdits = {
   supervisorId?: string | null
   /** For a supervisor: keeps My Coaching beside the supervisor workspace. */
   alsoTeaches?: boolean
+  /** The teacher's department, for the PD Plan (null clears it). */
+  department?: string | null
 }
 
 // Removes a teacher from their org (org_admin's own scoped power, or a
@@ -1675,6 +1679,24 @@ export type SchoolPriorityEdit = Partial<GuidanceFields> & {
 
 function orgQuery(organizationId?: string): string {
   return organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''
+}
+
+// ---- The school's PD Plan (routes/admin.ts, lib/pdPlan.ts) ----
+
+export type PdComponent = { code: string; name: string; domain: string; rated: number; below: number; average: number }
+export type PdGroup = { observed: number; enough: boolean; components: PdComponent[]; needs: PdComponent[]; strengths: PdComponent[] }
+export type SchoolPdPlan = {
+  frameworkName: string
+  meetsAt: number
+  meetsName: string
+  minGroup: number
+  coverage: { teachers: number; observed: number; observedLast90Days: number }
+  school: PdGroup
+  departments: (PdGroup & { name: string; teachers: number })[]
+  withoutDepartment: number
+}
+export function getSchoolPdPlan(organizationId?: string): Promise<SchoolPdPlan> {
+  return request(`/api/admin/pd-plan${orgQuery(organizationId)}`)
 }
 
 export function getCoachingPriorities(organizationId?: string): Promise<{ items: SchoolPriority[]; maxActive: number }> {
@@ -3858,4 +3880,71 @@ export async function deleteSchoolRubric(id: string, organizationId?: string): P
     const body = await res.json().catch(() => null)
     throw apiError(body?.error ?? messageForStatus(res.status), res.status)
   }
+}
+
+// ---- A teacher's own Growth Plan (routes/growthPlan.ts) ----
+
+export type GrowthGoalSource = 'wivoza' | 'supervisor' | 'mine'
+export type GrowthGoalStatus = 'proposed' | 'active' | 'done' | 'dropped'
+export type GrowthGoal = {
+  id: string
+  title: string
+  why: string
+  steps: string[]
+  code: string | null
+  source: GrowthGoalSource
+  status: GrowthGoalStatus
+  suggestionId?: string | null
+  createdAt: string
+}
+export type GrowthSuggestion = { id: string; title: string; note: string; code: string | null; createdAt: string; supervisorName: string }
+export type GrowthPlan = {
+  goals: GrowthGoal[]
+  strength: string | null
+  startsOn: string | null
+  endsOn: string | null
+  draftedAt: string | null
+  shared: boolean
+  supervisorName: string | null
+  suggestions: GrowthSuggestion[]
+}
+export type SharedGrowthGoal = { title: string; why: string; steps: string[]; code: string | null; status: 'active' | 'done' }
+export type GrowthVisibility = {
+  supervisorName: string | null
+  growthPlan: { sharedAt: string; goals: SharedGrowthGoal[] } | null
+  selfEvaluations: { sessionId: string; date: string; subject: string | null; sharedAt: string | null }[]
+  sentToYou: { observations: number; walkthroughs: number; planReviews: number }
+}
+export type TeacherGrowthView = {
+  teacherName: string
+  plan: { sharedAt: string; startsOn: string | null; endsOn: string | null; goals: SharedGrowthGoal[] } | null
+  suggestions: { id: string; title: string; code: string | null; status: 'pending' | 'accepted' | 'declined'; createdAt: string }[]
+}
+
+export function getGrowthPlan(): Promise<GrowthPlan> {
+  return request('/api/growth-plan')
+}
+export function saveGrowthGoals(goals: GrowthGoal[]): Promise<GrowthPlan> {
+  return request('/api/growth-plan', { method: 'PUT', body: JSON.stringify({ goals }) })
+}
+export function draftGrowthPlan(): Promise<GrowthPlan> {
+  return request('/api/growth-plan/draft', { method: 'POST' })
+}
+export function startNewGrowthCycle(): Promise<GrowthPlan> {
+  return request('/api/growth-plan/new-cycle', { method: 'POST' })
+}
+export function shareGrowthPlan(share: boolean): Promise<GrowthPlan> {
+  return request('/api/growth-plan/share', { method: 'POST', body: JSON.stringify({ share }) })
+}
+export function answerGrowthSuggestion(id: string, accept: boolean): Promise<GrowthPlan> {
+  return request(`/api/growth-plan/suggestions/${id}`, { method: 'POST', body: JSON.stringify({ accept }) })
+}
+export function getGrowthVisibility(): Promise<GrowthVisibility> {
+  return request('/api/growth-plan/visibility')
+}
+export function suggestGrowthFocus(data: { teacherId: string; title: string; note: string; code?: string | null; observationId?: string | null }): Promise<{ status: string }> {
+  return request('/api/growth-plan/suggest', { method: 'POST', body: JSON.stringify(data) })
+}
+export function getTeacherGrowth(teacherId: string): Promise<TeacherGrowthView> {
+  return request(`/api/growth-plan/teacher/${teacherId}`)
 }

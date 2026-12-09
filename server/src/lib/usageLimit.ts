@@ -67,6 +67,8 @@ export type UsageAction =
   | 'plan_review'
   // A walkthrough letter (routes/walkthroughs.ts).
   | 'walkthrough'
+  // A teacher's own Growth Plan draft (routes/growthPlan.ts).
+  | 'growth_plan_draft'
   // Reading a school's own rubric from its file (routes/schoolRubrics.ts).
   | 'rubric_read'
   | 'hard_look'

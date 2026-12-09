@@ -49,6 +49,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/audio-coaching', label: 'Lesson Debrief', icon: MicIcon, subtitle: 'recorded-lesson report' },
       { to: '/coach-chat', label: 'Practice', icon: ChatBubbleIcon, subtitle: 'rehearse a moment' },
+      // The teacher's own goals for six weeks; private unless they share (2026-12-08).
+      { to: '/growth-plan', label: 'Growth Plan', icon: TargetIcon, subtitle: 'your goals, your call' },
     ],
   },
   {

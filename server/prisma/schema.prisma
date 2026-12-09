@@ -94,6 +94,12 @@ model User {
   // the supervisor workspace; on keeps My Coaching for their own classes.
   // Set by the school admin in Supervisor Assignments (2026-11-24).
   alsoTeaches           Boolean   @default(false)
+  // The teacher's department, set by the school admin (2026-12-08). Groups
+  // the PD Plan's department view; null = no department.
+  department            String?
+  growthPlan            GrowthPlan? @relation("GrowthPlanOwner")
+  growthSuggestionsMade     GrowthSuggestion[] @relation("GrowthSuggestionsMade")
+  growthSuggestionsReceived GrowthSuggestion[] @relation("GrowthSuggestionsReceived")
   // "free" | "plus" — individual self-serve billing. Independent of
   // Organization.plan below; a teacher can be "free" here while still
   // getting Plus-equivalent access through a district (see hasActivePlan
@@ -1282,4 +1288,52 @@ model SchoolRubric {
   updatedAt      DateTime     @updatedAt
 
   @@index([organizationId, status])
+}
+
+// A teacher's own Growth Plan (2026-12-08): two or three goals for a cycle
+// of about six weeks. The teacher owns it: Wivoza drafts goals privately
+// from the observations they were sent and their own lessons, a supervisor
+// can only suggest, and nothing here is visible to anyone else unless the
+// teacher shares the goals (never the evidence) with their supervisor.
+model GrowthPlan {
+  id        String    @id @default(cuid())
+  userId    String    @unique
+  user      User      @relation("GrowthPlanOwner", fields: [userId], references: [id], onDelete: Cascade)
+  // [{ id, title, why, steps: string[], code, source: "wivoza" | "supervisor"
+  //    | "mine", status: "proposed" | "active" | "done" | "dropped",
+  //    suggestionId?, createdAt }]
+  goals     Json      @default("[]")
+  // Wivoza's one line on a strength to build on, from the last draft.
+  strength  String?
+  startsOn  DateTime?
+  endsOn    DateTime?
+  // Shared with this supervisor; visible only while they still are the
+  // teacher's supervisor. Null = not shared.
+  sharedWithId String?
+  sharedAt  DateTime?
+  draftedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+// A focus a supervisor suggests for a teacher's Growth Plan (2026-12-08).
+// The teacher accepts it (it becomes a goal they can reword) or declines it.
+model GrowthSuggestion {
+  id             String    @id @default(cuid())
+  teacherId      String
+  teacher        User      @relation("GrowthSuggestionsReceived", fields: [teacherId], references: [id], onDelete: Cascade)
+  supervisorId   String
+  supervisor     User      @relation("GrowthSuggestionsMade", fields: [supervisorId], references: [id], onDelete: Cascade)
+  organizationId String?
+  // The observation it came from, when it did.
+  observationId  String?
+  code           String?
+  title          String
+  note           String
+  status         String    @default("pending") // "pending" | "accepted" | "declined"
+  createdAt      DateTime  @default(now())
+  respondedAt    DateTime?
+
+  @@index([teacherId, status])
+  @@index([supervisorId, createdAt])
 }

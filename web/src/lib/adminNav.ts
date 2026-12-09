@@ -9,6 +9,7 @@ export type AdminPage =
   | 'insights'
   | 'professionalLearning'
   | 'coachingPriorities'
+  | 'pdPlan'
   | 'people'
   | 'lessonFormat'
   | 'observationRubric'
@@ -46,6 +47,9 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { page: 'engagement', slug: 'usage', label: 'Usage & Engagement', group: 'insights' },
   { page: 'insights', slug: 'insights', label: 'Coaching Insights', group: 'insights' },
   { page: 'professionalLearning', slug: 'professional-learning', label: 'Professional Learning', group: 'insights' },
+  // Strengths and needs from the observations supervisors sent, for the school
+  // and each department; counts only (components/PdPlanPanel).
+  { page: 'pdPlan', slug: 'pd-plan', label: 'PD Plan', group: 'coaching' },
   { page: 'coachingPriorities', slug: 'coaching-priorities', label: 'Coaching Priorities', group: 'coaching' },
   { page: 'people', slug: 'people', label: 'People', group: 'manage' },
   { page: 'supervisorAssignments', slug: 'supervisors', label: 'Supervisor Assignments', group: 'manage' },

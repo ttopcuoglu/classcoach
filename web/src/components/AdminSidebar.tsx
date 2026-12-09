@@ -32,6 +32,7 @@ const ICON: Record<AdminPage, IconComponent> = {
   insights: LightbulbIcon,
   professionalLearning: GraduationCapIcon,
   coachingPriorities: TargetIcon,
+  pdPlan: ChartBarIcon,
   people: UserIcon,
   lessonFormat: LessonPlanIcon,
   observationRubric: ClipboardIcon,

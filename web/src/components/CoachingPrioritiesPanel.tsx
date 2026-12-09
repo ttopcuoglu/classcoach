@@ -98,7 +98,10 @@ function CoachingPrioritiesContent({ organizationId }: { organizationId?: string
   const [maxActive, setMaxActive] = useState(2)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [editing, setEditing] = useState<SchoolPriority | 'new' | null>(null)
+  // From the PD Plan (2026-12-08): ?seed= opens a new priority with the
+  // school's need already written in the admin's own-words box.
+  const [seed] = useState(() => new URLSearchParams(window.location.search).get('seed')?.slice(0, 1500) ?? '')
+  const [editing, setEditing] = useState<SchoolPriority | 'new' | null>(seed ? 'new' : null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
   function refresh() {
@@ -142,6 +145,7 @@ function CoachingPrioritiesContent({ organizationId }: { organizationId?: string
       {editing ? (
         <PriorityEditor
           existing={editing === 'new' ? null : editing}
+          seed={editing === 'new' ? seed : ''}
           organizationId={organizationId}
           onDone={() => {
             setEditing(null)
@@ -271,16 +275,19 @@ function PrivacyBox() {
 
 function PriorityEditor({
   existing,
+  seed = '',
   organizationId,
   onDone,
   onCancel,
 }: {
   existing: SchoolPriority | null
+  /** Words to start the own-words box with (from the PD Plan). */
+  seed?: string
   organizationId?: string
   onDone: () => void
   onCancel: () => void
 }) {
-  const [ownWords, setOwnWords] = useState('')
+  const [ownWords, setOwnWords] = useState(seed)
   const [fields, setFields] = useState<GuidanceFields>(
     existing
       ? {

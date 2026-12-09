@@ -65,6 +65,7 @@ import { hasLeaderOptions, LEADER_AREA_OPTIONS, LEADER_LEVEL_OPTIONS, leaderDefa
 import { CHALLENGE_TYPES, MESSAGE_PURPOSES, challengeLabel, purposeLabel } from '../lib/communicationOptions'
 import { ChatBubbleIcon, LockIcon } from '../components/icons'
 import { CoachingPrioritiesPanel } from '../components/CoachingPrioritiesPanel'
+import { PdPlanPanel } from '../components/PdPlanPanel'
 import { ExploreYourSchool, SchoolFocusCard } from '../components/AdminDashboardTop'
 import { LessonFormatManager } from '../components/LessonFormats'
 import { SchoolRubricPanel } from '../components/SchoolRubricPanel'
@@ -261,6 +262,11 @@ export default function AdminDashboard({ onOwnAccountChanged }: { onOwnAccountCh
               isSuperadmin={isSuperadmin}
               overview={overview}
             />
+          </CardBoundary>
+        )}
+        {tab === 'pdPlan' && (
+          <CardBoundary key="pdPlan" title="PD Plan">
+            <PdPlanPanel selectedOrgId={selectedOrgId} onOrgChange={handleOrgChange} orgs={orgs} isSuperadmin={isSuperadmin} />
           </CardBoundary>
         )}
         {tab === 'coachingPriorities' && (
@@ -3078,6 +3084,63 @@ function departmentOf(m: OrgMember): string {
   return [subjects.join(', '), grades.length ? `Grade ${grades.join(', ')}` : ''].filter(Boolean).join(' · ')
 }
 
+/// A teacher's department (2026-12-08): typed or picked from the school's
+/// own list, saved when the box loses focus. Groups the PD Plan's
+/// department view. The profile's subjects and grades show underneath.
+function DepartmentInput({
+  member,
+  departments,
+  organizationId,
+  onSaved,
+}: {
+  member: OrgMember
+  departments: string[]
+  organizationId?: string
+  onSaved: (department: string | null) => void
+}) {
+  const [text, setText] = useState(member.department ?? '')
+  const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
+  useEffect(() => setText(member.department ?? ''), [member.department])
+  const listId = `departments-${member.id}`
+  const save = async () => {
+    const next = text.replace(/\s+/g, ' ').trim()
+    if (next === (member.department ?? '')) return
+    setState('saving')
+    try {
+      await updateMember(member.id, { department: next || null }, organizationId)
+      onSaved(next || null)
+      setState('idle')
+    } catch {
+      setState('error')
+    }
+  }
+  return (
+    <div className="min-w-[10rem]">
+      <input
+        value={text}
+        list={listId}
+        maxLength={60}
+        placeholder="Add department"
+        aria-label={`Department for ${member.name ?? member.email}`}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        className="w-full rounded-lg border border-hairline bg-white px-2.5 py-1.5 text-sm text-ink focus:border-forest focus:outline-none"
+      />
+      <datalist id={listId}>
+        {departments.map((d) => (
+          <option key={d} value={d} />
+        ))}
+      </datalist>
+      {state === 'error' ? (
+        <p className="mt-0.5 text-xs text-terracotta-600">Couldn&rsquo;t save. Try again.</p>
+      ) : (
+        departmentOf(member) && <p className="mt-0.5 text-xs text-ink-soft">{departmentOf(member)}</p>
+      )}
+    </div>
+  )
+}
+
 function initialsOf(m: OrgMember): string {
   const source = (m.name ?? m.email).trim()
   const parts = source.split(/[\s@.]+/).filter(Boolean)
@@ -3146,6 +3209,8 @@ function SupervisorAssignmentsPanel({
   )
 
   const teachers = (members ?? []).filter((m) => m.role === 'teacher')
+  // The departments already used at this school, offered as the admin types.
+  const departments = [...new Set((members ?? []).map((m) => m.department).filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b))
   const candidates = (members ?? [])
     .filter((m) => m.role !== 'superadmin' && !m.suspendedAt)
     .sort((a, b) => (a.name ?? a.email).localeCompare(b.name ?? b.email))
@@ -3377,7 +3442,9 @@ function SupervisorAssignmentsPanel({
                             </span>
                           </div>
                         </td>
-                        <td className="px-2 py-3 text-ink-soft">{departmentOf(t) || '—'}</td>
+                        <td className="px-2 py-3">
+                          <DepartmentInput member={t} departments={departments} organizationId={organizationId} onSaved={(d) => setMembers((list) => (list ?? []).map((m) => (m.id === t.id ? { ...m, department: d } : m)))} />
+                        </td>
                         <td className="px-4 py-3">
                           <select
                             value={t.supervisorId ?? ''}
