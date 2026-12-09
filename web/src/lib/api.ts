@@ -1690,7 +1690,7 @@ export type SchoolPdPlan = {
   meetsAt: number
   meetsName: string
   minGroup: number
-  coverage: { teachers: number; observed: number; observedLast90Days: number }
+  coverage: { teachers: number; observed: number; observedLast90Days: number; notInWivoza?: number }
   school: PdGroup
   departments: (PdGroup & { name: string; teachers: number })[]
   withoutDepartment: number

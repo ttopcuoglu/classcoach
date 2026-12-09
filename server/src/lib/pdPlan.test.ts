@@ -51,7 +51,7 @@ test('needs, strengths and coverage come from each teacher’s latest observatio
       { teacherId: 't4', sentAt: daysAgo(10), report: report({ '2a': 4, '3b': 1, '3d': 2 }) },
     ],
   })
-  assert.deepEqual(plan.coverage, { teachers: 5, observed: 4, observedLast90Days: 3 })
+  assert.deepEqual(plan.coverage, { teachers: 5, observed: 4, observedLast90Days: 3, notInWivoza: 0 })
   assert.equal(plan.school.enough, true)
   assert.deepEqual(plan.school.needs.map((c) => [c.code, c.below, c.rated]), [['3b', 3, 4]])
   assert.deepEqual(plan.school.strengths.map((c) => c.code), ['2a'])

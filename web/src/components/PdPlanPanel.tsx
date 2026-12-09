@@ -77,7 +77,7 @@ export function PdPlanPanel({
       {plan && (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Tile label="Teachers" value={plan.coverage.teachers} />
+            <Tile label="Teachers" value={plan.coverage.teachers} sub={plan.coverage.notInWivoza ? `incl. ${plan.coverage.notInWivoza} not in Wivoza` : undefined} />
             <Tile label="Observed this year" value={plan.coverage.observed} sub={`of ${plan.coverage.teachers}`} />
             <Tile label="Observed in the last 90 days" value={plan.coverage.observedLast90Days} />
           </div>

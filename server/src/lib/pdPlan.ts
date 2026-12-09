@@ -47,7 +47,8 @@ export type SchoolPdPlan = {
   meetsAt: number
   meetsName: string
   minGroup: number
-  coverage: { teachers: number; observed: number; observedLast90Days: number }
+  /// notInWivoza: teachers counted under a typed name (finished, not sent).
+  coverage: { teachers: number; observed: number; observedLast90Days: number; notInWivoza: number }
   school: PdGroup
   departments: PdDepartment[]
   /// Teachers with no department set, so the admin knows to fill them in.
@@ -135,10 +136,12 @@ export function buildSchoolPdPlan(input: {
       teachers: input.teachers.length,
       observed: latest.length,
       observedLast90Days: latest.filter((o) => o.sentAt >= recent).length,
+      notInWivoza: input.teachers.filter((t) => t.id.startsWith('name:')).length,
     },
     school: group(latest, meetsAt),
     departments,
-    withoutDepartment: input.teachers.filter((t) => !t.department).length,
+    // A typed-name teacher has no account, so no department to set.
+    withoutDepartment: input.teachers.filter((t) => !t.department && !t.id.startsWith('name:')).length,
   }
 }
 
