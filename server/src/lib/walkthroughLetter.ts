@@ -79,10 +79,14 @@ export function lastSentence(text: string): string {
 }
 
 /// Plain words, short sentences: the phrases that make a letter read as
-/// written by AI (the user's ask, 2026-12-08).
-export const PLAIN_LANGUAGE_RULE = `Plain language, like a busy leader writing quickly to a colleague:
-- Short sentences (most under 20 words), everyday words, no stacked adjectives.
-- Never use these or anything like them: "I wanted to take a moment", "It was a pleasure", "I was struck by", "truly", "fostering", "a testament to", "evident", "seamless", "dynamic", "delve", "vibrant", "invaluable", "it's clear that", "continuing to support you", "your dedication". No long dashes (—); use a comma or a full stop.
+/// written by AI (the user's ask, 2026-12-08). Since 2026-12-10 also
+/// human-sounding and at about a 10th-grade reading level.
+export const PLAIN_LANGUAGE_RULE = `Write like a real person, at a 10th-grade reading level or easier:
+- Sound like a school leader talking to a colleague they like: warm, direct, a little informal. Use contractions (you're, I'd, didn't) unless the tone is More formal.
+- Mix sentence lengths: mostly short (under 20 words), some very short. Everyday words a 10th grader knows; if there's a simpler word, use it. Teaching terms the teacher uses (do now, exit ticket, anchor chart) are fine.
+- Say your own reaction now and then, plainly ("I liked that...", "That made me smile.", "I noticed..."), but don't gush.
+- Avoid the patterns that make writing sound machine-made. Never write "not just", "rather than just", "instead of just" or "X, not Y" contrasts: say what happened and stop ("That question makes students explain their thinking."). No lists of three things run together, no sentence that ends on a summary of why something matters, no two sentences joined with only a comma, and don't start several sentences the same way.
+- Never use these or anything like them: "I wanted to take a moment", "It was a pleasure", "I was struck by", "truly", "fostering", "a testament to", "evident", "seamless", "dynamic", "delve", "vibrant", "invaluable", "it's clear that", "does real work", "does a lot of work", "sets the tone", "momentum", "continuing to support you", "your dedication". No long dashes (—); use a comma or a full stop.
 - Say the specific thing instead of praising in general.`
 
 /// How long the introduction and conclusion run: a full paragraph of 3 to
@@ -187,7 +191,7 @@ ${input.notes}
 How to write it:
 - Write to the teacher directly ("you", "your class"), in ${input.supervisorName}'s voice ("I"). Warm, specific and encouraging, never gushing.
 - Use only what the notes say. ${input.fromObservation ? 'Keep it as short as a walkthrough letter: pick the clearest strengths, not everything. Never' : 'A walkthrough is a few minutes: never'} invent a moment, a number or a detail, and never guess at what happened before or after the visit.
-- Strengths are most of the letter. Name exactly what was seen and why it matters for students.
+- Strengths are most of the letter. Name exactly what was seen and what it did for students, said plainly and positively ("Asking \"how do you know?\" made students explain their thinking."), never by contrast with what they might have done instead.
 - One improvement, two only if the notes clearly point to two. Frame it as a next step to try, small and concrete, never as a failing. If the notes suggest nothing to improve, offer one small way to build on a strength.
 - Never name or describe an individual student.
 - No greeting and no sign-off: those are added for you. No Danielson levels or level words.
@@ -296,12 +300,20 @@ function clean(text: string | null | undefined, max = LETTER_PART_MAX): string {
   return /^none\.?$/i.test(t) ? '' : t.slice(0, max)
 }
 
+/// The "..., not just give an answer" tail the model adds however it is
+/// asked (2026-12-10): cut, since the sentence before it stands on its own.
+/// Only on what the model writes, never on the supervisor's own edits.
+export function dropContrastTails(text: string): string {
+  return text.replace(/,?\s+(?:not just|instead of just|rather than just|not simply|rather than simply)\b[^.!?]*(?=[.!?])/gi, '')
+}
+
 /// Fail closed: a letter needs a summary and at least one strength.
 export function parseWalkthroughLetter(
   text: string,
   caps = { strengths: 4, improvements: 2 },
   style: { format?: LetterFormat; tone?: LetterTone | null; opening?: OpeningMove; ending?: EndingMove } = {},
 ): WalkthroughLetter | null {
+  text = dropContrastTails(text)
   const all = (tag: string) => [...text.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => clean(m[1])).filter(Boolean)
   // The model sometimes writes the introduction and conclusion as bare
   // paragraphs around the tagged items (seen 2026-12-08): take the text

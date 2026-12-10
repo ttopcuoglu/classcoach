@@ -155,3 +155,13 @@ test('an introduction and conclusion written without their tags are still read',
   assert.equal(parseWalkthroughLetter('junk <summary>S</summary><strength>A</strength>')!.summary, 'S')
   assert.equal(parseWalkthroughLetter('Just an intro.'), null)
 })
+
+test('the "not just" tail is cut from what the model writes, not from edits', async () => {
+  const { dropContrastTails } = await import('./walkthroughLetter.ts')
+  assert.equal(dropContrastTails('It pushed students to explain their thinking, not just give an answer.'), 'It pushed students to explain their thinking.')
+  assert.equal(dropContrastTails('They reasoned together instead of just giving answers. Good.'), 'They reasoned together. Good.')
+  assert.equal(dropContrastTails('Not every group finished.'), 'Not every group finished.')
+  const l = parseWalkthroughLetter('<summary>S</summary><strength>Groups reasoned together, not just alone.</strength>')!
+  assert.equal(l.strengths[0], 'Groups reasoned together.')
+  assert.equal(applyLetterEdits(l, { strengths: ['Mine, not just yours.'] }).strengths[0], 'Mine, not just yours.')
+})
