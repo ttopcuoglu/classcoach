@@ -178,21 +178,22 @@ export function buildWalkthroughPrompt(input: {
   const lesson = [input.grade ? `grade ${input.grade}` : null, input.lessonTitle ? `"${input.lessonTitle}"` : null].filter(Boolean).join(' ')
   return `You are helping a school leader, ${input.supervisorName}, write up a short walkthrough visit to ${input.teacherFirstName}'s classroom${lesson ? ` (${lesson})` : ''}. The write-up is a letter to the teacher, like a warm, professional email from their leader. ${input.supervisorName} reads and edits it before sending.
 
-${input.fromObservation ? `What ${input.supervisorName} recorded during a full classroom observation: their notes, their answers to a few questions, and the draft observation write-up (which may mention a recording of the lesson):` : `What ${input.supervisorName} wrote down during the visit:`}
+${input.fromObservation ? `What ${input.supervisorName} has from a full classroom observation, in three kinds: what they saw and wrote down (their notes, answers and comment); the Content Specialist's notes on the content taught; and Insights from the lesson's recording (talk, questions, checks for understanding, routines), with the draft observation write-up:` : `What ${input.supervisorName} wrote down during the visit:`}
 """
 ${input.notes}
 """
 
 How to write it:
 - Write to the teacher directly ("you", "your class"), in ${input.supervisorName}'s voice ("I"). Warm, specific and encouraging, never gushing.
-- Use only what the notes say. ${input.fromObservation ? 'Keep it as short as a walkthrough letter: pick the clearest strengths, not everything. Never' : 'A walkthrough is a few minutes: never'} invent a moment, a number or a detail, and never guess at what happened before or after the visit.
+- Use only what the notes say. ${input.fromObservation ? 'Keep it as short as a walkthrough letter: pick the clearest strengths, not everything. Never' : 'A walkthrough is a few minutes: never'} invent a moment, a number or a detail, and never guess at what happened before or after the visit.${input.fromObservation ? `
+- Draw on all three kinds. What ${input.supervisorName} saw and wrote comes first, and wins where the sources differ. When the Content Specialist notes give a strength in the content itself (an accurate explanation, a good example, a clear model), make one strength about it. Use Insights for what the recording heard: the teacher's questions, checks, directions and routines. Say these as what you saw and heard ("I heard you ask..."); never mention Wivoza, "Insights", "the Content Specialist" or "the report".` : ''}
 - Strengths are most of the letter. Name exactly what was seen and why it matters for students.
 - One improvement, two only if the notes clearly point to two. Frame it as a next step to try, small and concrete, never as a failing. If the notes suggest nothing to improve, offer one small way to build on a strength.
 - Never name or describe an individual student.
 - No greeting and no sign-off: those are added for you. No Danielson levels or level words.
 ${recentLines ? `\n${recentLines}` : ''}
 Write, in this order:
-<summary>The introduction: one paragraph of ${frame.sentences} sentences (${frame.words} words at most), positive, and saying something concrete from the notes, never only a general thank-you. ${opening} The example only shows the kind of opening: use your own words, and only details the notes give (nothing about attendance, timing or what happened before you arrived unless the notes say so). If the notes can't support this opening, start with the lesson instead.</summary>
+<summary>The introduction: one paragraph of ${frame.sentences} sentences (${frame.words} words at most), positive, and saying something concrete from the notes, never only a general thank-you. ${opening} Whatever the opening, it always (1) thanks the teacher, in a sentence of its own words (not "Thank you for welcoming me into your class", and not the wording of the recent openings below), and (2) names what they were teaching: the subject and, when the notes say, the topic or skill ("your lesson on equivalent fractions").${input.lessonTitle ? ` The lesson is "${input.lessonTitle}".` : ''} The example only shows the kind of opening: use your own words, and only details the notes give (nothing about attendance, timing or what happened before you arrived unless the notes say so). If the notes can't support this opening, start with the lesson instead.</summary>
 ${
     narrative
       ? '<strength>one paragraph naming 2 to 4 specific strengths (130 words at most)</strength>\n<improvement>one paragraph with the next step to try, or two at most (70 words at most)</improvement>'
@@ -379,14 +380,32 @@ export function observationAsNotes(o: {
   closingNote: string | null
   about: string | null
   components: { name: string; reason: string; nextStep: string | null }[]
+  /// The observed lesson as Wivoza read it (2026-12-10): what was taught,
+  /// the Content Specialist's notes and the Insights narratives.
+  lesson?: {
+    taught: string | null
+    summary: string | null
+    content: { label: string; text: string }[]
+    insights: { label: string; text: string }[]
+  } | null
 }): string {
+  // Most important first: a long observation is cut at the end.
   const parts: string[] = []
-  if (o.notes.length) parts.push(`Notes taken while observing:\n${o.notes.map((n) => `- ${n.text}`).join('\n')}`)
-  if (o.answers.length) parts.push(`Answers:\n${o.answers.map((a) => `- ${a.question}: ${a.answer}`).join('\n')}`)
-  if (o.closingNote) parts.push(`Observer's own comment: ${o.closingNote}`)
-  if (o.about) parts.push(`The lesson: ${o.about}`)
+  if (o.lesson?.taught) parts.push(`What was being taught: ${o.lesson.taught}`)
+  if (o.notes.length) parts.push(`WHAT I SAW: notes taken while observing:\n${o.notes.map((n) => `- ${n.text}`).join('\n')}`)
+  if (o.answers.length) parts.push(`WHAT I SAW: answers:\n${o.answers.map((a) => `- ${a.question}: ${a.answer}`).join('\n')}`)
+  if (o.closingNote) parts.push(`WHAT I SAW: my own comment: ${o.closingNote}`)
+  if (o.lesson?.content.length) parts.push(`CONTENT SPECIALIST notes on the content taught:\n${o.lesson.content.map((n) => `- ${n.label}: ${n.text}`).join('\n')}`)
+  if (o.lesson?.summary || o.lesson?.insights.length)
+    parts.push(
+      `INSIGHTS from the recording:\n${[o.lesson.summary ? `- The lesson: ${o.lesson.summary}` : null, ...o.lesson.insights.map((n) => `- ${n.label}: ${n.text}`)].filter(Boolean).join('\n')}`,
+    )
+  if (o.about) parts.push(`The draft observation's summary of the lesson: ${o.about}`)
   const reads = o.components.filter((c) => c.reason)
   if (reads.length)
     parts.push(`The draft observation, by component:\n${reads.map((c) => `- ${c.name}: ${c.reason}${c.nextStep ? ` Next step: ${c.nextStep}` : ''}`).join('\n')}`)
-  return parts.join('\n\n').slice(0, WALKTHROUGH_NOTES_MAX)
+  return parts.join('\n\n').slice(0, OBSERVATION_NOTES_MAX)
 }
+
+/// An observation brings more to write from than a few typed lines.
+export const OBSERVATION_NOTES_MAX = 12_000
