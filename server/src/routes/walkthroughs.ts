@@ -147,25 +147,6 @@ async function observationFor(observationId: string, observerId: string) {
   const questions = observationQuestions(rubric)
   const answers = readAnswers(o.answers, questions)
   const report = o.report as ObservationReport | null
-  // The observed lesson as Wivoza read it: the Content Specialist's notes and
-  // the Insights narratives, when the recording was analyzed.
-  const lesson = await prisma.audioSession.findFirst({
-    where: { observationId: o.id, status: { in: ['analyzed', 'locked'] } },
-    select: {
-      classSubject: true,
-      classSummary: true,
-      contentNotes: true,
-      talkNarrative: true,
-      questionsNarrative: true,
-      checksNarrative: true,
-      climateNarrative: true,
-    },
-  })
-  const content = lesson?.contentNotes as { subject?: unknown; notes?: { label?: unknown; text?: unknown }[] } | null
-  const taught = [o.subject, o.lessonTitle, typeof content?.subject === 'string' ? content.subject : null, lesson?.classSubject]
-    .filter((x): x is string => typeof x === 'string' && !!x.trim())
-    .filter((x, i, all) => all.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i)
-    .join(' · ')
   const notes = observationAsNotes({
     notes: readNotes(o.notes, noteCodes(rubric)),
     answers: questions.flatMap((q) => {
@@ -175,24 +156,6 @@ async function observationFor(observationId: string, observerId: string) {
     closingNote: o.closingNote,
     about: report?.about || null,
     components: (report?.components ?? []).map((c) => ({ name: c.name, reason: c.reason, nextStep: c.nextStep })),
-    lesson: lesson
-      ? {
-          taught: taught || null,
-          summary: lesson.classSummary,
-          content: (content?.notes ?? [])
-            .filter((n) => typeof n.text === 'string' && n.text.trim())
-            .slice(0, 10)
-            .map((n) => ({ label: typeof n.label === 'string' ? n.label : 'Note', text: String(n.text).trim() })),
-          insights: (
-            [
-              ['Talk', lesson.talkNarrative],
-              ['Questions', lesson.questionsNarrative],
-              ['Checks for understanding', lesson.checksNarrative],
-              ['Climate and routines', lesson.climateNarrative],
-            ] as const
-          ).flatMap(([label, text]) => (text?.trim() ? [{ label, text: text.trim() }] : [])),
-        }
-      : null,
   })
   return { o, notes }
 }
