@@ -2,9 +2,9 @@
 // letter from the supervisor to the teacher. The user's format: an
 // introduction paragraph (positive), mostly strengths, one (at most two)
 // improvements, a conclusion paragraph. (Stored as summary and closing.)
-// Since 2026-12-08 the introduction and conclusion are 2-3 sentences (3-4
-// in a formal or supportive letter), open and end in a way the supervisor's
-// recent letters didn't, and stay in plain language.
+// Since 2026-12-08 the introduction and conclusion open and end in a way
+// the supervisor's recent letters didn't, and stay in plain language; since
+// 2026-12-10 each is a full paragraph of 3-4 sentences (2-3 when Shorter).
 // Built only from what the supervisor wrote down; the supervisor edits every
 // part before sending.
 
@@ -85,10 +85,11 @@ export const PLAIN_LANGUAGE_RULE = `Plain language, like a busy leader writing q
 - Never use these or anything like them: "I wanted to take a moment", "It was a pleasure", "I was struck by", "truly", "fostering", "a testament to", "evident", "seamless", "dynamic", "delve", "vibrant", "invaluable", "it's clear that", "continuing to support you", "your dedication". No long dashes (—); use a comma or a full stop.
 - Say the specific thing instead of praising in general.`
 
-/// How long the introduction and conclusion run: 2 to 3 sentences, or 3 to
-/// 4 for a formal or supportive letter, where the fuller version helps.
-function frameLength(tone: LetterTone | null | undefined): { sentences: string; words: number } {
-  return tone === 'formal' || tone === 'supportive' ? { sentences: '3-4', words: 90 } : { sentences: '2-3', words: 60 }
+/// How long the introduction and conclusion run: a full paragraph of 3 to
+/// 4 sentences (the user's call, 2026-12-10), or 2 to 3 when the letter
+/// is asked to be shorter.
+function frameLength(shorter?: boolean): { sentences: string; words: number } {
+  return shorter ? { sentences: '2-3', words: 60 } : { sentences: '3-4', words: 90 }
 }
 
 // ---- tone and format (2026-12-06) ----
@@ -167,7 +168,7 @@ export function buildWalkthroughPrompt(input: {
   sharedRules: string
 }): string {
   const narrative = input.format === 'narrative'
-  const frame = frameLength(input.tone)
+  const frame = frameLength(input.tone === 'shorter')
   const opening = OPENING_MOVES[input.opening ?? 'lesson']
   const ending = ENDING_MOVES[input.ending ?? 'nextVisit']
   // Outside the tags, so the model never mistakes them for the letter.
@@ -282,7 +283,7 @@ ${tone ? `- Tone. ${LETTER_TONES[tone].rule}\n` : ''}${shorter ? `- Length. ${LE
 
 How to rewrite it:
 - Change how it is said, not what it says. Keep every strength and next step the letter has now${shorter ? ' (except as the Shorter rule allows)' : ''}, with their facts, and add no new ones. Never invent a moment, a number or a detail.
-- Keep the introduction (<summary>) and the conclusion (<closing>) as one paragraph each, ${frameLength(tone).sentences} sentences, and rewrite them in the tone too: every part should sound like it, not only the middle. Keep the way the introduction opens (a moment, the lesson, the students...) unless the tone needs otherwise.
+- Keep the introduction (<summary>) and the conclusion (<closing>) as one paragraph each, ${frameLength(shorter).sentences} sentences, and rewrite them in the tone too: every part should sound like it, not only the middle. Keep the way the introduction opens (a moment, the lesson, the students...) unless the tone needs otherwise.
 - ${PLAIN_LANGUAGE_RULE}
 - Stay in ${input.supervisorName}'s voice ("I"), written to the teacher ("you"). Never name or describe an individual student. No greeting, no sign-off, no Danielson levels or level words.
 

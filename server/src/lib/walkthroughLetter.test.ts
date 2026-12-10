@@ -129,18 +129,18 @@ test('openings and endings: the least recently used, never the last one again', 
   assert.equal(lastSentence('One. Two!'), 'Two!')
 })
 
-test('the prompt: short frame, the picked opening, recent openings to avoid, plain language', () => {
+test('the prompt: a paragraph frame, the picked opening, recent openings to avoid, plain language', () => {
   const p = buildWalkthroughPrompt({
     teacherFirstName: 'J', supervisorName: 'Dana', lessonTitle: null, grade: null, notes: 'n',
     opening: 'students', ending: 'talk', recentOpenings: ['Thanks for having me in.'], recentEndings: ['Happy to help.'], sharedRules: '',
   })
-  assert.match(p, /2-3 sentences \(60 words at most\)/)
+  assert.match(p, /3-4 sentences \(90 words at most\)/)
   assert.match(p, /Start with the students/)
   assert.match(p, /End with an invitation to talk/)
   assert.match(p, /- "Thanks for having me in\."/)
   assert.match(p, /a testament to/)
-  // Formal and supportive letters keep the fuller frame.
-  assert.match(buildWalkthroughPrompt({ teacherFirstName: 'J', supervisorName: 'D', lessonTitle: null, grade: null, notes: 'n', tone: 'supportive', sharedRules: '' }), /3-4 sentences \(90 words/)
+  // Shorter is the one that trims the frame.
+  assert.match(buildWalkthroughPrompt({ teacherFirstName: 'J', supervisorName: 'D', lessonTitle: null, grade: null, notes: 'n', tone: 'shorter', sharedRules: '' }), /2-3 sentences \(60 words/)
   const l = parseWalkthroughLetter('<summary>S</summary><strength>A</strength>', undefined, { opening: 'moment', ending: 'help' })!
   assert.equal(l.opening, 'moment')
   assert.equal(applyLetterEdits(l, { closing: 'C' }).ending, 'help')
