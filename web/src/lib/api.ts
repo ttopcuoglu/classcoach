@@ -1,4 +1,5 @@
 import type { MeetingFormat, MeetingType, MessageFormat, MessagePurpose, MessageTone, RecipientType } from './communicationOptions'
+import { preparePlanFile } from './planFile'
 
 // A follow-up coaching chat thread, appended below a one-shot result.
 // Seeded with the original submission + first reply, grown by follow-up
@@ -2876,7 +2877,7 @@ export function getLessonTemplates(): Promise<LessonTemplates> {
 
 export async function readLessonTemplate(file: File): Promise<ReadTemplate> {
   const formData = new FormData()
-  formData.append('file', file)
+  formData.append('file', await preparePlanFile(file))
   const res = await fetch(`${API_BASE_URL}/api/lesson-templates/read`, {
     method: 'POST',
     credentials: 'include',
@@ -3161,7 +3162,7 @@ export async function attachSelfEvalPlan(
 ): Promise<AudioSessionWithSegments> {
   if (!('file' in from)) return request(`/api/audio-sessions/${id}/self-eval/plan`, { method: 'POST', body: JSON.stringify(from) })
   const formData = new FormData()
-  formData.append('file', from.file)
+  formData.append('file', await preparePlanFile(from.file))
   const res = await fetch(`${API_BASE_URL}/api/audio-sessions/${id}/self-eval/plan`, { method: 'POST', credentials: 'include', body: formData })
   if (!res.ok) {
     const body = await res.json().catch(() => null)
@@ -3379,7 +3380,7 @@ export async function uploadObservationAudio(id: string, audio: Blob, durationSe
 export async function attachObservationPlan(id: string, plan: { file?: File; text?: string }): Promise<Observation> {
   if (plan.file) {
     const form = new FormData()
-    form.append('file', plan.file)
+    form.append('file', await preparePlanFile(plan.file))
     const res = await fetch(`${API_BASE_URL}/api/observations/${id}/plan`, { method: 'POST', credentials: 'include', body: form })
     const body = await res.json().catch(() => null)
     if (!res.ok) throw apiError(body?.error ?? messageForStatus(res.status), res.status)
@@ -3485,7 +3486,7 @@ export async function createPlanReview(data: { teacherId: string | null; teacher
   form.append('teacherName', data.teacherName)
   if (data.lessonTitle) form.append('lessonTitle', data.lessonTitle)
   if (data.gradeLevel) form.append('gradeLevel', data.gradeLevel)
-  if (data.file) form.append('file', data.file)
+  if (data.file) form.append('file', await preparePlanFile(data.file))
   else form.append('text', data.text ?? '')
   const res = await fetch(`${API_BASE_URL}/api/plan-reviews`, { method: 'POST', credentials: 'include', body: form })
   const body = await res.json().catch(() => null)

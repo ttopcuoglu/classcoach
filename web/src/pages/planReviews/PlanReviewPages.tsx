@@ -15,6 +15,7 @@ import {
   type PlanReviewStatus,
   type PlanReviewSummary,
 } from '../../lib/api'
+import { PLAN_FILE_ACCEPT } from '../../lib/planFile'
 import { PageHeader } from '../evaluations/common'
 
 // Lesson Plan Eval (School Workspace > Review > Lesson Plans, 2026-11-24): a
@@ -182,14 +183,14 @@ function NewReview() {
                 onClick={() => setMode(m)}
                 className={`rounded-xl px-3.5 py-2 text-sm font-semibold ${mode === m ? 'bg-forest text-cream' : 'border border-hairline bg-white text-forest hover:border-forest'}`}
               >
-                {m === 'upload' ? 'Upload a file' : 'Paste it'}
+                {m === 'upload' ? 'Upload a file or photo' : 'Paste it'}
               </button>
             ))}
           </div>
           {mode === 'upload' ? (
             <label className={`${btnSecondary} w-fit cursor-pointer`}>
-              {file ? file.name : 'Choose a file (PDF, Word, PowerPoint, text)'}
-              <input type="file" accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.pptx" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              {file ? file.name : 'Choose a file or photo (PDF, Word, PowerPoint, picture)'}
+              <input type="file" accept={PLAN_FILE_ACCEPT} className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>
           ) : (
             <textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={8} placeholder="Paste the lesson plan" className={input} />

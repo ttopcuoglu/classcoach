@@ -54,6 +54,7 @@
 		A340FF93A49CD9ABBF612600 /* ProfileService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDBC5B77E7A9F6BCC3763338 /* ProfileService.swift */; };
 		88F4AF38999D41CA086477F3 /* FollowUpChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2881E406E618A94D8E312175 /* FollowUpChatView.swift */; };
 		D13314D26E466E2F0A84CDE3 /* ChipRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D8607CAC25B9542D0773B64 /* ChipRow.swift */; };
+		7A11C0DE5E1F2A3B4C5D6E01 /* PlanPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5E1F2A3B4C5D6E02 /* PlanPicture.swift */; };
 		B8D4F2A1AC3E5F7B9D2A4C6E /* ProgressRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C3E1F09B2D4E6A8C1F3B5D /* ProgressRing.swift */; };
 		B8D4F2A1AC3E5F7B9D2A4C71 /* TranscribeStages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C3E1F09B2D4E6A8C1F3B61 /* TranscribeStages.swift */; };
 		3157B480BFD34E609D67FC84 /* ChatBubbleShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0361656505E410C90C6A36D /* ChatBubbleShape.swift */; };
@@ -167,6 +168,7 @@
 		CDBC5B77E7A9F6BCC3763338 /* ProfileService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileService.swift; sourceTree = "<group>"; };
 		2881E406E618A94D8E312175 /* FollowUpChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowUpChatView.swift; sourceTree = "<group>"; };
 		6D8607CAC25B9542D0773B64 /* ChipRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipRow.swift; sourceTree = "<group>"; };
+		7A11C0DE5E1F2A3B4C5D6E02 /* PlanPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanPicture.swift; sourceTree = "<group>"; };
 		A7C3E1F09B2D4E6A8C1F3B5D /* ProgressRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressRing.swift; sourceTree = "<group>"; };
 		A7C3E1F09B2D4E6A8C1F3B61 /* TranscribeStages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscribeStages.swift; sourceTree = "<group>"; };
 		B0361656505E410C90C6A36D /* ChatBubbleShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBubbleShape.swift; sourceTree = "<group>"; };
@@ -553,6 +555,7 @@
 			isa = PBXGroup;
 			children = (
 				6D8607CAC25B9542D0773B64 /* ChipRow.swift */,
+				7A11C0DE5E1F2A3B4C5D6E02 /* PlanPicture.swift */,
 				B0361656505E410C90C6A36D /* ChatBubbleShape.swift */,
 				A7C3E1F09B2D4E6A8C1F3B5D /* ProgressRing.swift */,
 				A7C3E1F09B2D4E6A8C1F3B61 /* TranscribeStages.swift */,
@@ -745,6 +748,7 @@
 				A340FF93A49CD9ABBF612600 /* ProfileService.swift in Sources */,
 				88F4AF38999D41CA086477F3 /* FollowUpChatView.swift in Sources */,
 				D13314D26E466E2F0A84CDE3 /* ChipRow.swift in Sources */,
+				7A11C0DE5E1F2A3B4C5D6E01 /* PlanPicture.swift in Sources */,
 				B8D4F2A1AC3E5F7B9D2A4C6E /* ProgressRing.swift in Sources */,
 				B8D4F2A1AC3E5F7B9D2A4C71 /* TranscribeStages.swift in Sources */,
 				3157B480BFD34E609D67FC84 /* ChatBubbleShape.swift in Sources */,

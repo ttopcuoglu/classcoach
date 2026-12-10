@@ -11,6 +11,7 @@ import multer from 'multer'
 import { anthropic, CLAUDE_MODEL } from '../lib/anthropic.ts'
 import { INSTRUCTION_PRIORITY_NOTICE, PRIVACY_NOTICE } from '../lib/coachPersona.ts'
 import { extractInChild } from '../lib/extractInChild.ts'
+import { planPhotoDenied } from '../lib/planPhoto.ts'
 import { sendExtractionError } from '../lib/extractHttp.ts'
 import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
 import { buildPlanReviewPrompt, parsePlanReview, PLAN_REVIEW_COMMENTS_MAX, type PlanReviewReport } from '../lib/planReview.ts'
@@ -99,8 +100,13 @@ planReviewsRouter.post('/', planUpload.single('file'), async (req, res) => {
   let raw = ''
   let label = 'Pasted plan'
   if (req.file) {
+    const denied = await planPhotoDenied(me.id, req.file)
+    if (denied) {
+      res.status(429).json({ error: denied })
+      return
+    }
     try {
-      raw = (await extractInChild(req.file.buffer, req.file.originalname)).text
+      raw = (await extractInChild(req.file.buffer, req.file.originalname, { reading: 'plan' })).text
     } catch (error) {
       if (sendExtractionError(res, error, 'plan-review', req.file)) return
       res.status(502).json({ error: 'Could not read that file. Please try pasting the plan instead.' })

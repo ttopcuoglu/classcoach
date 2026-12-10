@@ -873,13 +873,15 @@ struct ObservationPlanBox: View {
     @State private var busy = false
     @State private var error: String?
     @State private var picking = false
+    @State private var choosingPhoto = false
+    @State private var takingPhoto = false
 
     private static let types: [UTType] = {
         var t: [UTType] = [.pdf, .plainText, .rtf]
         for ext in ["doc", "docx", "odt", "pptx"] {
             if let u = UTType(filenameExtension: ext) { t.append(u) }
         }
-        return t
+        return PlanPicture.importTypes(t)
     }()
 
     var body: some View {
@@ -895,7 +897,18 @@ struct ObservationPlanBox: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    ObservationSecondaryButton(title: "Attach Lesson Plan", disabled: busy) { picking = true }
+                    Menu {
+                        PlanSourceMenuItems(onFiles: { picking = true }, onPhotos: { choosingPhoto = true }, onCamera: { takingPhoto = true })
+                    } label: {
+                        Text("Attach Lesson Plan")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.forest)
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppTheme.hairline))
+                    }
+                    .disabled(busy)
+                    .opacity(busy ? 0.5 : 1)
                     Button("Paste it") { pasting.toggle() }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.forest)
                     if busy {
@@ -925,13 +938,19 @@ struct ObservationPlanBox: View {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(AppTheme.terracotta600)
             }
-            Text(observation.rubric == nil ? "Optional. With a plan, the report adds Domain 1 and compares what was planned with what happened." : "Optional. With a plan, the report compares what was planned with what happened.")
+            Text((observation.rubric == nil ? "Optional. With a plan, the report adds Domain 1 and compares what was planned with what happened." : "Optional. With a plan, the report compares what was planned with what happened.") + " A file or a photo of the plan works.")
                 .font(.caption).foregroundStyle(AppTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: Self.types) { result in
             if case .success(let url) = result {
                 run { try await ObservationService.attachPlan(observation.id, fileURL: url) }
+            }
+        }
+        .planPictureSources(showPhotos: $choosingPhoto, showCamera: $takingPhoto) { result in
+            switch result {
+            case .success(let url): run { try await ObservationService.attachPlan(observation.id, fileURL: url) }
+            case .failure(let failure): error = failure.localizedDescription
             }
         }
     }

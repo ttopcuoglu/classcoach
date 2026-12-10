@@ -354,13 +354,14 @@ enum LessonFormatService {
     /// Has Wivoza read the sections of an uploaded form. Saves nothing: the
     /// teacher checks what came back, then `create` saves it.
     static func read(fileURL: URL) async throws -> ReadTemplate {
-        let data = try Data(contentsOf: fileURL)
+        // A photo of the form goes up as a JPEG (PlanPicture).
+        let file = try PlanPicture.uploadable(fileURL)
         return try await APIClient.shared.upload(
             "/api/lesson-templates/read",
-            fileData: data,
+            fileData: file.data,
             fieldName: "file",
-            filename: fileURL.lastPathComponent,
-            mimeType: APIClient.mimeType(forExtension: fileURL.pathExtension)
+            filename: file.filename,
+            mimeType: APIClient.mimeType(forExtension: (file.filename as NSString).pathExtension)
         )
     }
 

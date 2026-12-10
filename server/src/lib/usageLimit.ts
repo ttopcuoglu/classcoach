@@ -65,6 +65,8 @@ export type UsageAction =
   | 'observation_planning'
   // A supervisor's lesson plan review (routes/planReviews.ts).
   | 'plan_review'
+  // A lesson plan uploaded as a picture, read by Claude (lib/planPhoto.ts).
+  | 'plan_photo_read'
   // A walkthrough letter (routes/walkthroughs.ts).
   | 'walkthrough'
   // A teacher's own Growth Plan draft (routes/growthPlan.ts).

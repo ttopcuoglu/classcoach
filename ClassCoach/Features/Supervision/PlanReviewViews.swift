@@ -309,6 +309,8 @@ struct NewPlanReviewView: View {
     @State private var pasted = ""
     @State private var upload = true
     @State private var importerOpen = false
+    @State private var choosingPhoto = false
+    @State private var takingPhoto = false
     @State private var busy = false
     @State private var error: String?
 
@@ -321,7 +323,7 @@ struct NewPlanReviewView: View {
         for ext in ["doc", "docx", "pptx", "odt"] {
             if let t = UTType(filenameExtension: ext) { types.append(t) }
         }
-        return types
+        return PlanPicture.importTypes(types)
     }
 
     var body: some View {
@@ -361,12 +363,21 @@ struct NewPlanReviewView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Lesson plan").font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.forest)
                         HStack(spacing: 8) {
-                            modeButton("Upload a file", on: upload) { upload = true }
+                            modeButton("Upload a file or photo", on: upload) { upload = true }
                             modeButton("Paste it", on: !upload) { upload = false }
                         }
                         if upload {
-                            Button(file?.filename ?? "Choose a file (PDF, Word, PowerPoint, text)") { importerOpen = true }
-                                .buttonStyle(SecondaryButtonStyle())
+                            Menu {
+                                PlanSourceMenuItems(onFiles: { importerOpen = true }, onPhotos: { choosingPhoto = true }, onCamera: { takingPhoto = true })
+                            } label: {
+                                Text(file?.filename ?? "Choose a file or photo (PDF, Word, PowerPoint, picture)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.forest)
+                                    .multilineTextAlignment(.leading)
+                                    .padding(.horizontal, 16).padding(.vertical, 11)
+                                    .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppTheme.hairline))
+                            }
                         } else {
                             TextEditor(text: $pasted)
                                 .frame(minHeight: 180)
@@ -413,12 +424,23 @@ struct NewPlanReviewView: View {
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url) {
-                file = PlanReviewService.PlanFile(data: data, filename: url.lastPathComponent)
-                error = nil
-            } else {
-                error = "Could not read that file. Please try pasting the plan instead."
+            useFile(url)
+        }
+        .planPictureSources(showPhotos: $choosingPhoto, showCamera: $takingPhoto) { result in
+            switch result {
+            case .success(let url): useFile(url)
+            case .failure(let failure): error = failure.localizedDescription
             }
+        }
+    }
+
+    /// A picked file, or a picture of the plan (sent as a JPEG).
+    private func useFile(_ url: URL) {
+        if let picked = try? PlanPicture.uploadable(url) {
+            file = PlanReviewService.PlanFile(data: picked.data, filename: picked.filename)
+            error = nil
+        } else {
+            error = PlanPicture.isPicture(url) ? PlanPicture.unreadable : "Could not read that file. Please try pasting the plan instead."
         }
     }
 

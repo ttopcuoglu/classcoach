@@ -14,6 +14,7 @@ import { anthropic, CLAUDE_MODEL } from '../lib/anthropic.ts'
 import { INSTRUCTION_PRIORITY_NOTICE, PRIVACY_NOTICE, TRANSCRIPT_RELIABILITY_NOTICE } from '../lib/coachPersona.ts'
 import { transcribeAudioFile } from '../lib/deepgram.ts'
 import { extractInChild } from '../lib/extractInChild.ts'
+import { planPhotoDenied } from '../lib/planPhoto.ts'
 import { sendExtractionError } from '../lib/extractHttp.ts'
 import { classifyModelError, logModelFailure } from '../lib/modelErrors.ts'
 import {
@@ -489,8 +490,13 @@ observationsRouter.post('/:id/plan', planUpload.single('file'), async (req, res)
   let raw = ''
   let label = 'Pasted plan'
   if (req.file) {
+    const denied = await planPhotoDenied(me.id, req.file)
+    if (denied) {
+      res.status(429).json({ error: denied })
+      return
+    }
     try {
-      raw = (await extractInChild(req.file.buffer, req.file.originalname)).text
+      raw = (await extractInChild(req.file.buffer, req.file.originalname, { reading: 'plan' })).text
     } catch (error) {
       if (sendExtractionError(res, error, 'observation-plan', req.file)) return
       res.status(502).json({ error: 'Could not read that file. Please try pasting the plan instead.' })
@@ -500,7 +506,9 @@ observationsRouter.post('/:id/plan', planUpload.single('file'), async (req, res)
   } else if (typeof req.body?.text === 'string') {
     raw = req.body.text
   }
-  const sections = planSections(raw.slice(0, PLAN_TEXT_MAX))
+  // Names in a plan (a seating chart, a student example) are masked like a
+  // transcript's before anything is kept, as a plan review's are.
+  const sections = planSections(maskStudentNames([raw.slice(0, PLAN_TEXT_MAX)]).texts[0])
   if (sections.length === 0 || raw.trim().length < 80) {
     res.status(400).json({ error: 'That plan is too short to read.' })
     return

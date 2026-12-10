@@ -11,6 +11,7 @@ import {
   type TemplateSection,
   type TemplateSectionKind,
 } from '../lib/api'
+import { PLAN_FILE_ACCEPT } from '../lib/planFile'
 import { ArrowUpIcon, CloseIcon, UploadIcon } from './icons'
 import Overlay from './Overlay'
 import { WorkingRing } from './ProgressRing'
@@ -51,7 +52,7 @@ const KIND_LABEL: Record<TemplateSectionKind, string> = {
   teacher_fills: 'You fill this in',
 }
 
-const ACCEPT = '.docx,.pdf,.txt,.jpg,.jpeg,.png'
+const ACCEPT = PLAN_FILE_ACCEPT
 
 /// The same default as sectionScope in server/src/lib/lessonTemplateModel.ts.
 const WEEK_KINDS: TemplateSectionKind[] = ['details', 'standards', 'essential_question', 'vocabulary']
@@ -598,7 +599,7 @@ export function LessonFormatManager({ schoolOnly = false, onChanged }: { schoolO
               or set the sections by hand
             </button>
           </div>
-          <p className="text-xs text-warm-gray">A blank form or a filled-in example, as Word, PDF or a photo. Word keeps tables best.</p>
+          <p className="text-xs text-warm-gray">A blank form or a filled-in example, as Word, PDF, or a photo or screenshot. Word keeps tables best.</p>
         </div>
       )}
     </div>

@@ -2,6 +2,7 @@ import { Router } from 'express'
 import multer from 'multer'
 import { anthropic, CLAUDE_MODEL } from '../lib/anthropic.ts'
 import { extractInChild } from '../lib/extractInChild.ts'
+import { planPhotoDenied } from '../lib/planPhoto.ts'
 import { sendExtractionError } from '../lib/extractHttp.ts'
 import {
   MAX_NAME,
@@ -53,9 +54,14 @@ lessonTemplatesRouter.post('/read', upload.single('file'), async (req, res) => {
     return
   }
 
+  const photoDenied = await planPhotoDenied(req.user!.userId, req.file)
+  if (photoDenied) {
+    res.status(429).json({ error: photoDenied })
+    return
+  }
   let text: string
   try {
-    text = (await extractInChild(req.file.buffer, req.file.originalname)).text
+    text = (await extractInChild(req.file.buffer, req.file.originalname, { reading: 'plan' })).text
   } catch (error) {
     if (sendExtractionError(res, error, 'lesson-templates', req.file)) return
     console.error('[lesson-templates] reading the file failed:', error)

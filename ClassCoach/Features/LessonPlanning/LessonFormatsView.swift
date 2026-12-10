@@ -371,12 +371,14 @@ struct LessonFormatsSheet: View {
     @State private var error: String?
     @State private var busy = false
     @State private var showImporter = false
+    @State private var choosingPhoto = false
+    @State private var takingPhoto = false
     @State private var removing: LessonTemplate?
 
     private var importTypes: [UTType] {
-        var types: [UTType] = [.pdf, .plainText, .png, .jpeg]
+        var types: [UTType] = [.pdf, .plainText]
         if let docx = UTType(filenameExtension: "docx") { types.append(docx) }
-        return types
+        return PlanPicture.importTypes(types)
     }
 
     var body: some View {
@@ -412,6 +414,12 @@ struct LessonFormatsSheet: View {
         .task { await refresh() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: importTypes) { result in
             if case .success(let url) = result { Task { await read(url) } }
+        }
+        .planPictureSources(showPhotos: $choosingPhoto, showCamera: $takingPhoto) { result in
+            switch result {
+            case .success(let url): Task { await read(url) }
+            case .failure(let failure): error = failure.localizedDescription
+            }
         }
         .confirmationDialog(
             "Remove \(removing?.name ?? "this format")?",
@@ -524,8 +532,8 @@ struct LessonFormatsSheet: View {
         if let error { errorText(error) }
 
         VStack(alignment: .leading, spacing: 10) {
-            Button {
-                showImporter = true
+            Menu {
+                PlanSourceMenuItems(onFiles: { showImporter = true }, onPhotos: { choosingPhoto = true }, onCamera: { takingPhoto = true })
             } label: {
                 Label("Upload your form", systemImage: "arrow.up.doc")
                     .font(.subheadline.weight(.bold))

@@ -297,23 +297,21 @@ enum AudioCoachingService {
         )
     }
 
-    /// Domain 1 from an uploaded plan file (pdf, docx, pptx, txt).
+    /// Domain 1 from an uploaded plan file (pdf, docx, pptx, txt) or a
+    /// picture of the plan, which goes up as a JPEG (PlanPicture).
     static func attachSelfEvalPlanFile(sessionId: String, fileURL: URL) async throws -> AudioSessionWithSegments {
         let accessing = fileURL.startAccessingSecurityScopedResource()
         defer { if accessing { fileURL.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: fileURL)
-        let mime: String
-        switch fileURL.pathExtension.lowercased() {
-        case "pdf": mime = "application/pdf"
-        case "docx": mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        case "pptx": mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        default: mime = "text/plain"
-        }
+        let file = try PlanPicture.uploadable(fileURL)
+        let ext = (file.filename as NSString).pathExtension.lowercased()
+        // Unknown extensions went up as text/plain before; kept, since the
+        // server reads by name.
+        let mime = ["pdf", "docx", "pptx", "jpg"].contains(ext) ? APIClient.mimeType(forExtension: ext) : "text/plain"
         return try await APIClient.shared.upload(
             "/api/audio-sessions/\(sessionId)/self-eval/plan",
-            fileData: data,
+            fileData: file.data,
             fieldName: "file",
-            filename: fileURL.lastPathComponent,
+            filename: file.filename,
             mimeType: mime
         )
     }

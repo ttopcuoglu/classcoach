@@ -42,6 +42,7 @@ import {
   type ObservationSummary,
 } from '../../lib/api'
 import { notePromptsFor, noteTagsFor, questionsFor } from '../../lib/observationQuestions'
+import { PLAN_FILE_ACCEPT } from '../../lib/planFile'
 import { PageHeader } from '../evaluations/common'
 
 // A supervisor's classroom observations (School Workspace > Observations):
@@ -1178,7 +1179,7 @@ function PlanBox({ observation, onChanged }: { observation: Observation; onChang
             Attach Lesson Plan
             <input
               type="file"
-              accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.pptx"
+              accept={PLAN_FILE_ACCEPT}
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0]
@@ -1190,7 +1191,7 @@ function PlanBox({ observation, onChanged }: { observation: Observation; onChang
           <button type="button" className="text-sm font-semibold text-forest hover:underline" onClick={() => setPasting(!pasting)}>
             Paste it
           </button>
-          {busy && <span className="text-xs text-ink-soft">Reading the plan...</span>}
+          {busy ? <span className="text-xs text-ink-soft">Reading the plan...</span> : <span className="text-xs text-ink-soft">A file, or a photo or screenshot of the plan.</span>}
         </div>
       )}
       {pasting && !observation.plan && (

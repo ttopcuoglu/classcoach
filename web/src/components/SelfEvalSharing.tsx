@@ -13,6 +13,7 @@ import {
   type SelfEvalShareState,
   type SharedSelfEvalReport,
 } from '../lib/api'
+import { PLAN_FILE_ACCEPT } from '../lib/planFile'
 import { WorkingRing } from './ProgressRing'
 import { RubricComponentAbout, RubricLevelBadge } from './RubricLevel'
 import { SelfEvalReportView } from './SelfEvalReportView'
@@ -91,7 +92,7 @@ export function PlanningSection({
         <input
           ref={fileInput}
           type="file"
-          accept=".pdf,.docx,.pptx,.txt"
+          accept={PLAN_FILE_ACCEPT}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0]
@@ -124,6 +125,7 @@ export function PlanningSection({
           Choose from Planning Coach
         </button>
       </div>
+      <p className="text-xs text-ink-soft">A PDF, Word file, or a photo or screenshot of your plan works.</p>
       {mode === 'paste' && (
         <div className="flex flex-col gap-2">
           <textarea

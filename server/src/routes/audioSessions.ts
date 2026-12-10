@@ -87,6 +87,7 @@ import { splitMetricLogs } from '../lib/metricsForClient.ts'
 import { maskStudentNames } from '../lib/studentNames.ts'
 import { generateWhenReady } from './observations.ts'
 import { extractInChild } from '../lib/extractInChild.ts'
+import { planPhotoDenied } from '../lib/planPhoto.ts'
 import { sendExtractionError } from '../lib/extractHttp.ts'
 import { lessonAsText } from '../lib/lessonPlanModel.ts'
 import {
@@ -1872,8 +1873,13 @@ audioSessionsRouter.post('/:id/self-eval/plan', planUpload.single('file'), async
   let source = ''
   let lessonPlanId: string | null = null
   if (req.file) {
+    const denied = await planPhotoDenied(userId, req.file)
+    if (denied) {
+      res.status(429).json({ error: denied })
+      return
+    }
     try {
-      text = (await extractInChild(req.file.buffer, req.file.originalname)).text
+      text = (await extractInChild(req.file.buffer, req.file.originalname, { reading: 'plan' })).text
     } catch (error) {
       if (sendExtractionError(res, error, 'self-eval-plan', req.file)) return
       console.error('[audio-sessions] self-eval plan extract failed:', error)
@@ -1900,7 +1906,9 @@ audioSessionsRouter.post('/:id/self-eval/plan', planUpload.single('file'), async
     res.status(400).json({ error: 'Attach a file, paste the plan, or choose one of your plans.' })
     return
   }
-  const sections = planSections(text.slice(0, PLAN_TEXT_MAX))
+  // Names in a plan (a seating chart, a student example) are masked before
+  // it is kept, as a supervisor's plan review's are.
+  const sections = planSections(maskStudentNames([text.slice(0, PLAN_TEXT_MAX)]).texts[0])
   if (sections.length === 0 || text.trim().length < 80) {
     res.status(400).json({ error: 'That plan is too short to read for Domain 1.' })
     return

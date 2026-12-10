@@ -34,6 +34,8 @@ struct SelfEvalPlanningSection<Note: View>: View {
     @State private var busy = false
     @State private var error: String?
     @State private var importing = false
+    @State private var choosingPhoto = false
+    @State private var takingPhoto = false
     @State private var confirmRemove = false
 
     var body: some View {
@@ -102,10 +104,18 @@ struct SelfEvalPlanningSection<Note: View>: View {
         }
         .fileImporter(
             isPresented: $importing,
-            allowedContentTypes: [.pdf, .plainText] + ["docx", "pptx"].compactMap { UTType(filenameExtension: $0) }
+            allowedContentTypes: PlanPicture.importTypes([.pdf, .plainText] + ["docx", "pptx"].compactMap { UTType(filenameExtension: $0) })
         ) { result in
             if case .success(let url) = result {
                 Task { await attach { try await AudioCoachingService.attachSelfEvalPlanFile(sessionId: session.id, fileURL: url) } }
+            }
+        }
+        .planPictureSources(showPhotos: $choosingPhoto, showCamera: $takingPhoto) { result in
+            switch result {
+            case .success(let url):
+                Task { await attach { try await AudioCoachingService.attachSelfEvalPlanFile(sessionId: session.id, fileURL: url) } }
+            case .failure(let failure):
+                error = failure.localizedDescription
             }
         }
         .confirmationDialog("Remove the lesson plan and its Domain 1 levels?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -119,15 +129,21 @@ struct SelfEvalPlanningSection<Note: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        Button(lens.plan != nil ? "Upload a different plan" : "Attach Lesson Plan") { importing = true }
-                            .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(busy ? AppTheme.textSecondary : AppTheme.forest, in: Capsule())
+                        Menu {
+                            PlanSourceMenuItems(onFiles: { importing = true }, onPhotos: { choosingPhoto = true }, onCamera: { takingPhoto = true })
+                        } label: {
+                            Text(lens.plan != nil ? "Upload a different plan" : "Attach Lesson Plan")
+                                .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(busy ? AppTheme.textSecondary : AppTheme.forest, in: Capsule())
+                        }
                         pill("Paste it") { mode = mode == .paste ? .closed : .paste }
                         pill("Choose from Planning Coach") { mode = mode == .plans ? .closed : .plans }
                     }
                 }
                 .disabled(busy)
+                Text("A file, or a photo or screenshot of your plan.")
+                    .font(.caption).foregroundStyle(AppTheme.textSecondary)
 
                 if mode == .paste {
                     TextEditor(text: $text)

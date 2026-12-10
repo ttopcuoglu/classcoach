@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { NoTextFoundError, UnsupportedFileError } from './extractErrors.ts'
-import { imageMediaType, MAX_IMAGE_BYTES, readImageText, sniffImage } from './imageText.ts'
+import { imageMediaType, isPicture, MAX_IMAGE_BYTES, readImageText, readPlanImage, sniffImage } from './imageText.ts'
 
 export class ExtractionTooHeavyError extends Error {}
 export class ExtractionTimeoutError extends Error {}
@@ -58,21 +58,38 @@ function containerLimitMb(): number | null {
 
 export type Extracted = { text: string; pageCount: number | null }
 
-async function readPhoto(buffer: Buffer, named: 'image/jpeg' | 'image/png'): Promise<Extracted> {
+/// What a file is being read as. A picture of a lesson plan is read with a
+/// prompt that keeps the plan's headings, so planSections() can find them;
+/// anything else is read as classroom material.
+export type ExtractOptions = { reading?: 'material' | 'plan' }
+
+async function readPhoto(buffer: Buffer, fileName: string, reading: 'material' | 'plan'): Promise<Extracted> {
   // The bytes win over the name: the iOS app posts an iPhone photo as
   // "assignment-photo.jpg" and iPhone photos are HEIC.
   const sniffed = sniffImage(buffer)
   if (sniffed === 'heic') {
     throw new UnsupportedFileError(
-      "That photo is in Apple's HEIC format, which I can't read yet. Taking it from the web app, or exporting it as a JPEG, works.",
+      "That photo is in Apple's HEIC format, which can't be read here. A screenshot of it works, or export it as a JPEG.",
     )
   }
-  const mediaType = sniffed ?? named
+  const mediaType = sniffed ?? imageMediaType(fileName)
+  if (!mediaType) {
+    throw new UnsupportedFileError("That picture couldn't be opened. A JPEG, PNG or a screenshot works.")
+  }
   // Far larger than any phone photo, and the uploads allow 25MB, so this
   // is a real case rather than a guard against nothing.
   if (buffer.byteLength > MAX_IMAGE_BYTES) {
     throw new ExtractionTooHeavyError(
       'That picture is larger than I can take in. A photo straight from a phone camera is usually fine — a very high-resolution scan may need exporting smaller.',
+    )
+  }
+  if (reading === 'plan') {
+    const read = await readPlanImage(buffer, mediaType)
+    if ('text' in read) return { text: read.text, pageCount: null }
+    throw new NoTextFoundError(
+      read.problem === 'not_a_plan'
+        ? "That picture doesn't look like a lesson plan. Take a photo of the plan itself, or a screenshot of it."
+        : "I couldn't read the plan in that picture clearly enough to use. More light, a straighter angle and the whole page in frame usually does it.",
     )
   }
   const text = await readImageText(buffer, mediaType)
@@ -84,13 +101,14 @@ async function readPhoto(buffer: Buffer, named: 'image/jpeg' | 'image/png'): Pro
   return { text, pageCount: null }
 }
 
-export function extractInChild(buffer: Buffer, fileName: string): Promise<Extracted> {
+export function extractInChild(buffer: Buffer, fileName: string, options: ExtractOptions = {}): Promise<Extracted> {
   // A photograph doesn't go to a parser at all — it goes to the model that
   // can see it (imageText.ts). No child process for that: the ceiling here
   // protects against a parser eating the container, and a network call
   // can't. It also means the teacher stops waiting on OCR.
-  const mediaType = imageMediaType(fileName)
-  if (mediaType) return readPhoto(buffer, mediaType)
+  // By name or by bytes: a photo posted under a name that doesn't say so is
+  // still a photo, and a parser would only fail on it.
+  if (isPicture(fileName, buffer)) return readPhoto(buffer, fileName, options.reading ?? 'material')
 
   return new Promise((resolve, reject) => {
     const child = spawn(

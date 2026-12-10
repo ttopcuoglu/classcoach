@@ -59,13 +59,14 @@ enum ObservationService {
     static func attachPlan(_ id: String, fileURL: URL) async throws -> Observation {
         let scoped = fileURL.startAccessingSecurityScopedResource()
         defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: fileURL)
+        // A picture of the plan goes up as a JPEG (PlanPicture).
+        let file = try PlanPicture.uploadable(fileURL)
         return try await APIClient.shared.upload(
             "/api/observations/\(id)/plan",
-            fileData: data,
+            fileData: file.data,
             fieldName: "file",
-            filename: fileURL.lastPathComponent,
-            mimeType: APIClient.mimeType(forExtension: fileURL.pathExtension)
+            filename: file.filename,
+            mimeType: APIClient.mimeType(forExtension: (file.filename as NSString).pathExtension)
         )
     }
 
